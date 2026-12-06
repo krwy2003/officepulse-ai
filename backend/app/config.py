@@ -10,7 +10,7 @@ class Settings(BaseSettings):
     app_version: str = "0.2.0-mvp"
     database_url: str = "postgresql://officepulse:officepulse@db:5432/officepulse"
     ollama_base_url: str = "http://ollama:11434"
-    ollama_chat_model: str = "llama3.2"
+    ollama_chat_model: str = "llama3.2:1b"
     ollama_embed_model: str = "all-minilm"
     embedding_dim: int = 384
     similarity_threshold: float = 0.22

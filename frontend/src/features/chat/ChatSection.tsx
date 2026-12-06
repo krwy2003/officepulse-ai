@@ -172,7 +172,11 @@ export function ChatSection({
             </div>
           ))}
 
-          {sending && <div className="msg assistant">Generowanie odpowiedzi...</div>}
+          {sending && (
+            <div className="msg assistant">
+              Analizowanie pytania przez model AI (przy pierwszym uruchomieniu pobieranie modelu może potrwać chwilę)...
+            </div>
+          )}
         </div>
       </div>
 

@@ -129,7 +129,7 @@ async def register(payload: RegisterRequest) -> LoginResponse:
     if blad_emaila != "":
         raise HTTPException(status_code=400, detail=blad_emaila)
 
-    if rola not in ["employee", "admin"]:
+    if rola not in ["employee", "hr", "admin"]:
         raise HTTPException(status_code=400, detail="Wybrano nieprawidłową grupę użytkowników.")
 
     if len(dzial) > 64:

@@ -57,12 +57,10 @@ To najprostszy sposób uruchomienia pełnej wersji systemu na osobnym komputerze
    ```bash
    docker compose up -d --build
    ```
-2. *(Zalecane)* Pobierz lokalne modele AI do kontenera `officepulse-ollama` (model wektorowy `all-minilm` oraz model czatu `llama3.2`):
+2. Przy pierwszym starcie kontener `officepulse-ollama` **automatycznie pobierze w tle** lokalne modele AI (`all-minilm` do wektorów oraz lekki model czatu `llama3.2:1b`). Jeśli zechcesz ręcznie pobrać większy model (np. `llama3.2`), możesz wykonać:
    ```bash
-   docker exec -it officepulse-ollama ollama pull all-minilm
    docker exec -it officepulse-ollama ollama pull llama3.2
    ```
-   *(Uwaga: aplikacja zadziała również bez pobranych modeli dzięki wbudowanemu trybowi zapasowemu `fallback`, jednak pełne odpowiedzi LLM wymagają pobrania powyższych modeli).*
 
 3. Otwórz przeglądarkę internetową:
    - **Aplikacja webowa (Frontend)**: `http://localhost:3000`
@@ -132,21 +130,21 @@ pytest -v
 
 Przy pierwszym uruchomieniu baza danych jest automatycznie zasilana przykładowymi dokumentami (`seed_docs/`), zgłoszeniami wsparcia oraz trzema kontami testowymi:
 
-- **Pracownik / Inżynier (`employee`)**: login `pracownik`, hasło `demo123`
-- **Administrator IT (`admin` — Content Manager)**: login `admin`, hasło `admin123`
-- **HR Manager (`admin` — Content Manager)**: login `hr`, hasło `hr123`
+- **Pracownik / Inżynier (`employee`)**: login `pracownik`, hasło `demo123` (czat, odczyt bazy wiedzy, własne zgłoszenia)
+- **HR / Content Manager (`hr`)**: login `hr`, hasło `hr123` (zarządzanie bazą wiedzy, statusami zgłoszeń i logami — **bez dostępu do zakładki Użytkownicy**)
+- **Administrator IT (`admin`)**: login `admin`, hasło `admin123` (pełny dostęp administracyjny, w tym wyłączny dostęp do zakładki **Użytkownicy** i manipulacji kontami)
 
-Możesz również utworzyć nowe konto w zakładce **Rejestracja** na ekranie startowym, wybierając grupę użytkowników (`Pracownik / Inżynier` lub `Administrator IT / HR`). System waliduje poprawność wszystkich pól formularza (RegEx, długość i format adresu e-mail) oraz blokuje duplikaty loginów i adresów e-mail (bez względu na wielkość liter).
+Możesz również utworzyć nowe konto w zakładce **Rejestracja** na ekranie startowym, wybierając grupę użytkowników (`Pracownik / Inżynier`, `HR / Content Manager` lub `Administrator IT`). System waliduje poprawność wszystkich pól formularza (RegEx, długość i format adresu e-mail) oraz blokuje duplikaty loginów i adresów e-mail (bez względu na wielkość liter).
 
 ---
 
 ## 5. Architektura i główne endpointy API
 
 ### Moduły systemu
-- **`frontend`**: React + TypeScript + Vite (serwowany przez Nginx w kontenerze) — czat z losowymi propozycjami zapytań, baza wiedzy, zgłoszenia, zarządzanie użytkownikami oraz logi zapytań (z automatycznym odświeżaniem list, liczników i sugestii po zmianach CRUD).
-- **`backend`**: FastAPI (Python) — REST API + WebSocket, walidacja formularzy i blokada duplikatów kont/e-maili, autoryzacja RBAC, chunking dokumentów (`.md`, `.txt`, `.pdf`) i hybrydowy pipeline RAG (wyszukiwanie wektorowe + dopasowanie po tytułach, nazwach plików, słowach kluczowych oraz bieżącym stanie dokumentów, zgłoszeń i użytkowników).
+- **`frontend`**: React + TypeScript + Vite (serwowany przez Nginx w kontenerze) — czat z losowymi propozycjami zapytań, baza wiedzy, zgłoszenia, zarządzanie użytkownikami (tylko dla roli `admin`) oraz logi zapytań.
+- **`backend`**: FastAPI (Python) — REST API + WebSocket, walidacja formularzy i blokada duplikatów kont/e-maili, autoryzacja RBAC (`employee`, `hr`, `admin`), chunking dokumentów (`.md`, `.txt`, `.pdf`) i hybrydowy pipeline RAG połączony z modelem Ollama (analiza dowolnych promptów użytkownika oraz syntetyzowanie odpowiedzi własnymi słowami bez cytowania całych plików).
 - **`db`**: PostgreSQL 16 + `pgvector` (indeks HNSW) — przechowywanie dokumentów, wektorów, użytkowników (z unikalnym loginem i adresem e-mail), sesji czatu, zgłoszeń oraz logów.
-- **`ollama`**: Lokalny serwer modeli językowych i wektorowych (`llama3.2`, `all-minilm`).
+- **`ollama`**: Lokalny serwer modeli językowych i wektorowych (`llama3.2:1b`, `all-minilm` — pobierane automatycznie przy starcie).
 
 ### Zestawienie endpointów FastAPI
 - **System**: `GET /health`
@@ -154,5 +152,5 @@ Możesz również utworzyć nowe konto w zakładce **Rejestracja** na ekranie st
 - **Czat RAG (`Chat`)**: `POST /chat`, `GET /chat/suggestions`, `WS /ws/chat`, `GET /sessions/{session_id}`
 - **Dokumenty (`Documents CRUD`)**: `POST /documents`, `POST /documents/text`, `GET /documents`, `GET /documents/{doc_id}`, `PUT /documents/{doc_id}`, `DELETE /documents/{doc_id}`
 - **Zgłoszenia (`Tickets CRUD`)**: `POST /tickets`, `GET /tickets`, `GET /tickets/{ticket_id}`, `PUT /tickets/{ticket_id}`, `PATCH /tickets/{ticket_id}`, `DELETE /tickets/{ticket_id}`
-- **Użytkownicy (`Users CRUD`, rola Admin)**: `POST /users`, `GET /users`, `GET /users/{user_id}`, `PUT /users/{user_id}`, `DELETE /users/{user_id}`
-- **Logi zapytań (`Audit CRUD`, rola Admin)**: `GET /logs`, `DELETE /logs/{log_id}`, `DELETE /logs`
+- **Użytkownicy (`Users CRUD`, wyłącznie rola Admin)**: `POST /users`, `GET /users`, `GET /users/{user_id}`, `PUT /users/{user_id}`, `DELETE /users/{user_id}`
+- **Logi zapytań (`Audit CRUD`, rola Admin / HR)**: `GET /logs`, `DELETE /logs/{log_id}`, `DELETE /logs`

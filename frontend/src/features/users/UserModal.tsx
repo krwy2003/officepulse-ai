@@ -1,4 +1,5 @@
 import { FormEvent } from 'react'
+import { UserRole } from '../../types'
 
 interface UserModalProps {
   mode: 'create' | 'edit'
@@ -6,14 +7,14 @@ interface UserModalProps {
   fullName: string
   email: string
   department: string
-  role: 'employee' | 'admin'
+  role: UserRole
   password: string
   error: string
   onChangeUsername: (value: string) => void
   onChangeFullName: (value: string) => void
   onChangeEmail: (value: string) => void
   onChangeDepartment: (value: string) => void
-  onChangeRole: (value: 'employee' | 'admin') => void
+  onChangeRole: (value: UserRole) => void
   onChangePassword: (value: string) => void
   onSave: (e: FormEvent) => void
   onClose: () => void
@@ -96,10 +97,11 @@ export function UserModal({
             <select
               className="select"
               value={role}
-              onChange={(e) => onChangeRole(e.target.value as 'employee' | 'admin')}
+              onChange={(e) => onChangeRole(e.target.value as UserRole)}
             >
-              <option value="employee">employee</option>
-              <option value="admin">admin</option>
+              <option value="employee">employee (Pracownik)</option>
+              <option value="hr">hr (HR / Content Manager)</option>
+              <option value="admin">admin (Administrator)</option>
             </select>
           </div>
           <div>

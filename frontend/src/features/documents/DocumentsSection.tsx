@@ -174,9 +174,11 @@ export function DocumentsSection({ token, user, documents, onRefresh }: Document
     }
   }
 
+  const czyMozeZarzadzac = user.role === 'admin' || user.role === 'hr'
+
   return (
     <div className="content">
-      {user.role === 'admin' && (
+      {czyMozeZarzadzac && (
         <div className="section-box">
           <div className="section-header">
             <h3>Dodaj dokument</h3>
@@ -249,7 +251,7 @@ export function DocumentsSection({ token, user, documents, onRefresh }: Document
                     <button className="btn secondary sm" onClick={() => void openViewDoc(d.id)}>
                       Podgląd
                     </button>
-                    {user.role === 'admin' && (
+                    {czyMozeZarzadzac && (
                       <>
                         <button className="btn secondary sm" onClick={() => void openEditModal(d.id)}>
                           Edytuj

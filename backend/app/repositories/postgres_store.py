@@ -42,7 +42,7 @@ class PostgresStore:
                         username VARCHAR(64) UNIQUE NOT NULL,
                         email VARCHAR(128) UNIQUE NOT NULL,
                         full_name VARCHAR(120) NOT NULL,
-                        role VARCHAR(32) NOT NULL CHECK (role IN ('employee', 'admin')),
+                        role VARCHAR(32) NOT NULL CHECK (role IN ('employee', 'hr', 'admin')),
                         department VARCHAR(64) NOT NULL,
                         password_hash VARCHAR(128) NOT NULL,
                         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -50,6 +50,11 @@ class PostgresStore:
                     """
                 )
                 cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS email VARCHAR(128) NOT NULL DEFAULT '';")
+                # aktualizujemy ograniczenie CHECK w istniejacej tabeli tak, aby dopuszczalo osobna role 'hr'
+                cur.execute("ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;")
+                cur.execute(
+                    "ALTER TABLE users ADD CONSTRAINT users_role_check CHECK (role IN ('employee', 'hr', 'admin'));"
+                )
 
                 cur.execute(
                     """
@@ -152,7 +157,7 @@ class PostgresStore:
                 uzytkownicy_startowi = [
                     ("pracownik", "anna.nowak@officepulse.local", "Anna Nowak", "employee", "Engineering", hash_password("demo123")),
                     ("admin", "krystian@officepulse.local", "Krystian Wychowaniec", "admin", "IT / DevOps", hash_password("admin123")),
-                    ("hr", "marta.wisniewska@officepulse.local", "Marta Wiśniewska", "admin", "HR / People Ops", hash_password("hr123")),
+                    ("hr", "marta.wisniewska@officepulse.local", "Marta Wiśniewska", "hr", "HR / People Ops", hash_password("hr123")),
                 ]
                 for login, email, imie, rola, dzial, skrot_hasla in uzytkownicy_startowi:
                     cur.execute(
@@ -170,6 +175,9 @@ class PostgresStore:
                             """,
                             (login, email.lower(), imie, rola, dzial, skrot_hasla),
                         )
+
+                # jesli w starej bazie konto startowe 'hr' mialo przypisana role 'admin', zmieniamy ja na 'hr'
+                cur.execute("UPDATE users SET role = 'hr' WHERE LOWER(username) = 'hr' AND role = 'admin';")
 
                 # dodajemy startowe zgloszenia jesli tabela jest pusta
                 cur.execute("SELECT COUNT(*) AS cnt FROM support_tickets;")

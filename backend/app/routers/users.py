@@ -51,7 +51,7 @@ async def create_user_endpoint(
     if blad_emaila != "":
         raise HTTPException(status_code=400, detail=blad_emaila)
 
-    if rola not in ["employee", "admin"]:
+    if rola not in ["employee", "hr", "admin"]:
         raise HTTPException(status_code=400, detail="Wybrano nieprawidłową rolę użytkownika.")
 
     if dzial == "" or len(dzial) > 64:
@@ -107,7 +107,7 @@ async def update_user_endpoint(
     nowa_rola = None
     if payload.role is not None:
         nowa_rola = payload.role.strip()
-        if nowa_rola not in ["employee", "admin"]:
+        if nowa_rola not in ["employee", "hr", "admin"]:
             raise HTTPException(status_code=400, detail="Wybrano nieprawidłową rolę użytkownika.")
 
     nowy_dzial = None

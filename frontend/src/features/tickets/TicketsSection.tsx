@@ -42,6 +42,8 @@ export function TicketsSection({ token, user, sessionId, tickets, onRefresh }: T
     setStatus(t.status)
   }
 
+  const czyMozeZarzadzacStatusami = user.role === 'admin' || user.role === 'hr'
+
   // zapis nowego lub zaktualizowanego zgloszenia
   const handleSaveModal = async (e: FormEvent) => {
     e.preventDefault()
@@ -69,7 +71,7 @@ export function TicketsSection({ token, user, sessionId, tickets, onRefresh }: T
         target_team: team,
         priority,
       }
-      if (user.role === 'admin') {
+      if (czyMozeZarzadzacStatusami) {
         dane.status = status
       }
 
@@ -85,9 +87,9 @@ export function TicketsSection({ token, user, sessionId, tickets, onRefresh }: T
     }
   }
 
-  // szybka zmiana statusu z listy rozwijanej w tabeli (dla administratora)
+  // szybka zmiana statusu z listy rozwijanej w tabeli (dla administratora lub HR)
   const handleQuickStatus = async (ticketId: string, nextStatus: string) => {
-    if (user.role !== 'admin') return
+    if (!czyMozeZarzadzacStatusami) return
     const res = await fetch(`${API_BASE}/tickets/${ticketId}`, {
       method: 'PATCH',
       headers: buildAuthHeaders(token, { 'Content-Type': 'application/json' }),
@@ -154,7 +156,7 @@ export function TicketsSection({ token, user, sessionId, tickets, onRefresh }: T
             <tbody>
               {filteredTickets.map((t) => {
                 const czyMozeEdytowac =
-                  user.role === 'admin' || t.created_by.toLowerCase() === user.username.toLowerCase()
+                  czyMozeZarzadzacStatusami || t.created_by.toLowerCase() === user.username.toLowerCase()
                 return (
                   <tr key={t.id}>
                     <td>
@@ -165,7 +167,7 @@ export function TicketsSection({ token, user, sessionId, tickets, onRefresh }: T
                     <td>{t.priority}</td>
                     <td>{t.created_by}</td>
                     <td>
-                      {user.role === 'admin' ? (
+                      {czyMozeZarzadzacStatusami ? (
                         <select
                           className="select"
                           value={t.status}
@@ -203,7 +205,7 @@ export function TicketsSection({ token, user, sessionId, tickets, onRefresh }: T
       {modalMode && (
         <TicketModal
           mode={modalMode}
-          isAdmin={user.role === 'admin'}
+          isAdmin={czyMozeZarzadzacStatusami}
           title={title}
           description={description}
           team={team}

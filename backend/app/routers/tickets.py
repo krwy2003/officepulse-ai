@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from app.dependencies import store
 from app.schemas.auth import UserInfo
 from app.schemas.tickets import TicketCreate, TicketInfo, TicketStatusUpdate, TicketUpdate
-from app.services.auth import get_current_user, require_admin
+from app.services.auth import get_current_user, require_content_manager
 
 router = APIRouter(prefix="/tickets", tags=["Tickets CRUD"])
 
@@ -54,11 +54,11 @@ async def update_ticket(
     if istniejace is None:
         raise HTTPException(status_code=404, detail="Nie znaleziono zgłoszenia.")
 
-    if current_user.role != "admin":
+    if current_user.role not in ["admin", "hr"]:
         if istniejace.created_by.lower() != current_user.username.lower():
             raise HTTPException(status_code=403, detail="Możesz edytować tylko własne zgłoszenia.")
         if payload.status is not None and payload.status != istniejace.status:
-            raise HTTPException(status_code=403, detail="Tylko administrator może zmieniać status zgłoszenia.")
+            raise HTTPException(status_code=403, detail="Tylko administrator lub HR może zmieniać status zgłoszenia.")
 
     nowy_tytul = payload.title.strip() if payload.title is not None else None
     nowy_opis = payload.description.strip() if payload.description is not None else None
@@ -82,7 +82,7 @@ async def update_ticket(
 async def update_ticket_status(
     ticket_id: str,
     payload: TicketStatusUpdate,
-    current_user: UserInfo = Depends(require_admin),
+    current_user: UserInfo = Depends(require_content_manager),
 ) -> TicketInfo:
     if payload.status not in ["open", "in_progress", "resolved"]:
         raise HTTPException(status_code=400, detail="Nieprawidłowy status zgłoszenia.")
@@ -100,7 +100,7 @@ async def delete_ticket(ticket_id: str, current_user: UserInfo = Depends(get_cur
     if istniejace is None:
         raise HTTPException(status_code=404, detail="Nie znaleziono zgłoszenia.")
 
-    if current_user.role != "admin" and istniejace.created_by.lower() != current_user.username.lower():
+    if current_user.role not in ["admin", "hr"] and istniejace.created_by.lower() != current_user.username.lower():
         raise HTTPException(status_code=403, detail="Możesz usunąć tylko własne zgłoszenie.")
 
     store.delete_ticket(ticket_id)

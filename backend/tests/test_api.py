@@ -179,17 +179,45 @@ async def uruchom_testy_api():
         )
         assert duplikat_emaila_startowego.status_code == 409
 
-        # 4. logowanie na konta startowe i weryfikacja uprawnien
+        # 4. logowanie na konta startowe i weryfikacja uprawnien (pracownik vs hr vs admin)
         emp_login = await client.post("/auth/login", json={"username": "pracownik", "password": "demo123"})
         assert emp_login.status_code == 200
         emp_headers = {"Authorization": "Bearer " + emp_login.json()["access_token"]}
 
+        hr_login = await client.post("/auth/login", json={"username": "hr", "password": "hr123"})
+        assert hr_login.status_code == 200
+        assert hr_login.json()["user"]["role"] == "hr"
+        hr_headers = {"Authorization": "Bearer " + hr_login.json()["access_token"]}
+
         adm_login = await client.post("/auth/login", json={"username": "admin", "password": "admin123"})
         assert adm_login.status_code == 200
+        assert adm_login.json()["user"]["role"] == "admin"
         adm_headers = {"Authorization": "Bearer " + adm_login.json()["access_token"]}
 
+        # pracownik nie ma dostepu ani do uzytkownikow, ani do logow
         assert (await client.get("/users", headers=emp_headers)).status_code == 403
         assert (await client.get("/logs", headers=emp_headers)).status_code == 403
+
+        # rola HR moze przegladac logi, ale NIE ma dostepu do zakladki i manipulacji uzytkownikami
+        assert (await client.get("/logs", headers=hr_headers)).status_code == 200
+        assert (await client.get("/users", headers=hr_headers)).status_code == 403
+        assert (
+            await client.post(
+                "/users",
+                headers=hr_headers,
+                json={
+                    "username": "proba_hr",
+                    "email": "proba.hr@officepulse.local",
+                    "full_name": "Proba HR",
+                    "role": "employee",
+                    "department": "HR",
+                    "password": "haslo123",
+                },
+            )
+        ).status_code == 403
+
+        # tylko administrator ma dostep do listy uzytkownikow
+        assert (await client.get("/users", headers=adm_headers)).status_code == 200
 
         # 5. test operacji CRUD na dokumentach oraz wyszukiwania w czacie
         nowy_dok = await client.post(

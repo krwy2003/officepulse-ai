@@ -7,7 +7,7 @@ CREATE TABLE IF NOT EXISTS users (
     username VARCHAR(64) UNIQUE NOT NULL,
     email VARCHAR(128) UNIQUE NOT NULL,
     full_name VARCHAR(120) NOT NULL,
-    role VARCHAR(32) NOT NULL CHECK (role IN ('employee', 'admin')),
+    role VARCHAR(32) NOT NULL CHECK (role IN ('employee', 'hr', 'admin')),
     department VARCHAR(64) NOT NULL,
     password_hash VARCHAR(128) NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()

@@ -1,6 +1,6 @@
 import { FormEvent, useState } from 'react'
 import { API_BASE } from '../../api/client'
-import { Theme, UserInfo } from '../../types'
+import { Theme, UserInfo, UserRole } from '../../types'
 
 interface AuthScreenProps {
   theme: Theme
@@ -72,7 +72,7 @@ export function AuthScreen({ theme, onToggleTheme, onAuthenticated }: AuthScreen
   const [regUsername, setRegUsername] = useState('')
   const [regFullName, setRegFullName] = useState('')
   const [regEmail, setRegEmail] = useState('')
-  const [regRole, setRegRole] = useState<'employee' | 'admin'>('employee')
+  const [regRole, setRegRole] = useState<UserRole>('employee')
   const [regDept, setRegDept] = useState('Engineering')
   const [regPass, setRegPass] = useState('')
 
@@ -283,10 +283,11 @@ export function AuthScreen({ theme, onToggleTheme, onAuthenticated }: AuthScreen
               <select
                 className="select"
                 value={regRole}
-                onChange={(e) => setRegRole(e.target.value as 'employee' | 'admin')}
+                onChange={(e) => setRegRole(e.target.value as UserRole)}
               >
                 <option value="employee">Pracownik / Inżynier</option>
-                <option value="admin">Administrator IT / HR (Content Manager)</option>
+                <option value="hr">HR / Content Manager</option>
+                <option value="admin">Administrator IT</option>
               </select>
             </div>
             <div>

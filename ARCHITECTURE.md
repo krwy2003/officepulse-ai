@@ -53,8 +53,8 @@ officepulse-ai/
 │       │   ├── chat.py              # POST /chat, GET /chat/suggestions, WS /ws/chat, GET /sessions/{id}
 │       │   ├── documents.py         # Pełny CRUD dokumentów (/documents, /documents/text)
 │       │   ├── tickets.py           # Pełny CRUD zgłoszeń wsparcia (/tickets)
-│       │   ├── users.py             # Pełny CRUD użytkowników (/users — rola Admin)
-│       │   └── logs.py              # Przegląd i usuwanie logów zapytań (/logs — rola Admin)
+│       │   ├── users.py             # Pełny CRUD użytkowników (/users — wyłącznie rola Admin)
+│       │   └── logs.py              # Przegląd i usuwanie logów zapytań (/logs — rola Admin / HR)
 │       ├── services/                # Logika biznesowa, bezpieczeństwo i potok AI/RAG
 │       │   ├── auth.py              # Hashowanie SHA-256, tokeny HMAC-SHA256, strażnicy RBAC
 │       │   ├── chunking.py          # Odczyt plików PDF/MD/TXT i dzielenie na fragmenty z zakładką
@@ -164,6 +164,7 @@ classDiagram
         +create_access_token(UserInfo) str
         +get_current_user() UserInfo
         +require_admin() UserInfo
+        +require_content_manager() UserInfo
     }
 
     class RAGService {
@@ -278,7 +279,7 @@ flowchart LR
 
     subgraph Infra["Kontenery Infrastruktury"]
         PG[("PostgreSQL 16 + pgvector")]
-        Ollama[["Ollama LLM (llama3.2 + all-minilm)"]]
+        Ollama[["Ollama LLM (llama3.2:1b + all-minilm)"]]
     end
 
     Client -->|"/api/auth/*"| RAuth
@@ -342,9 +343,9 @@ erDiagram
     USERS {
         uuid id PK
         varchar username UK
-        varchar email
+        varchar email UK
         varchar full_name
-        varchar role "employee | admin"
+        varchar role "employee | hr | admin"
         varchar department
         varchar password_hash
         timestamptz created_at

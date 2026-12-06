@@ -75,7 +75,7 @@ class InMemoryStore:
                 "username": "hr",
                 "email": "marta.wisniewska@officepulse.local",
                 "full_name": "Marta Wiśniewska",
-                "role": "admin",
+                "role": "hr",
                 "department": "HR / People Ops",
                 "password_hash": hash_password("hr123"),
                 "created_at": teraz,

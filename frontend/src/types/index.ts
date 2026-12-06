@@ -2,13 +2,16 @@
 export type Tab = 'chat' | 'documents' | 'tickets' | 'users' | 'logs'
 export type Theme = 'dark' | 'light'
 
+// dostepne role uzytkownikow w systemie
+export type UserRole = 'employee' | 'hr' | 'admin'
+
 // dane zalogowanego uzytkownika
 export interface UserInfo {
   id: string
   username: string
   email: string
   full_name: string
-  role: 'employee' | 'admin'
+  role: UserRole
   department: string
   created_at?: string
 }

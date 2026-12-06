@@ -14,7 +14,7 @@ from app.schemas.documents import (
     DocumentUpdate,
     DocumentUploadResponse,
 )
-from app.services.auth import get_current_user, require_admin
+from app.services.auth import get_current_user, require_content_manager
 from app.services.chunking import chunk_text, extract_text_from_file
 from app.services.embeddings import get_embedding
 
@@ -45,7 +45,7 @@ async def upload_document(
     file: UploadFile = File(...),
     title: Optional[str] = Form(default=None),
     author: str = Form(default="Administrator IT"),
-    current_user: UserInfo = Depends(require_admin),
+    current_user: UserInfo = Depends(require_content_manager),
 ) -> DocumentUploadResponse:
     nazwa_pliku = file.filename or "document.md"
     mala_nazwa = nazwa_pliku.lower()
@@ -98,7 +98,7 @@ async def upload_document(
 @router.post("/text", response_model=DocumentUploadResponse, status_code=201)
 async def create_document_from_text(
     payload: DocumentTextCreate,
-    current_user: UserInfo = Depends(require_admin),
+    current_user: UserInfo = Depends(require_content_manager),
 ) -> DocumentUploadResponse:
     tekst = payload.content.strip()
     tytul = payload.title.strip()
@@ -161,7 +161,7 @@ async def get_document(doc_id: str, current_user: UserInfo = Depends(get_current
 async def update_document(
     doc_id: str,
     payload: DocumentUpdate,
-    current_user: UserInfo = Depends(require_admin),
+    current_user: UserInfo = Depends(require_content_manager),
 ) -> DocumentInfo:
     # pobieramy obecny dokument z bazy, zeby miec komplet aktualnych danych
     istniejacy = store.get_document(doc_id)
@@ -206,7 +206,7 @@ async def update_document(
 
 # usuwanie dokumentu z bazy
 @router.delete("/{doc_id}")
-async def delete_document(doc_id: str, current_user: UserInfo = Depends(require_admin)) -> dict[str, str]:
+async def delete_document(doc_id: str, current_user: UserInfo = Depends(require_content_manager)) -> dict[str, str]:
     czy_usunieto = store.delete_document(doc_id)
     if not czy_usunieto:
         raise HTTPException(status_code=404, detail="Nie znaleziono dokumentu.")

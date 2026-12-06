@@ -142,7 +142,7 @@ export default function App() {
   }
 
   const fetchLogs = async () => {
-    if (!token || user?.role !== 'admin') return
+    if (!token || (user?.role !== 'admin' && user?.role !== 'hr')) return
     try {
       const res = await fetch(`${API_BASE}/logs`, { headers: buildAuthHeaders(token) })
       if (res.ok) setLogs(await res.json())
@@ -184,6 +184,8 @@ export default function App() {
       void fetchSuggestions()
       if (user.role === 'admin') {
         void fetchUsers()
+      }
+      if (user.role === 'admin' || user.role === 'hr') {
         void fetchLogs()
       }
     }
@@ -198,6 +200,8 @@ export default function App() {
       void fetchTickets()
       if (user.role === 'admin') {
         void fetchUsers()
+      }
+      if (user.role === 'admin' || user.role === 'hr') {
         void fetchLogs()
       }
     }, 15000)
@@ -276,7 +280,7 @@ export default function App() {
             suggestedPrompts={suggestedPrompts}
             onRefreshSuggestions={() => void fetchSuggestions()}
             onAfterChat={() => {
-              if (user.role === 'admin') {
+              if (user.role === 'admin' || user.role === 'hr') {
                 void fetchLogs()
               }
             }}
@@ -316,7 +320,7 @@ export default function App() {
           />
         )}
 
-        {tab === 'logs' && user.role === 'admin' && (
+        {tab === 'logs' && (user.role === 'admin' || user.role === 'hr') && (
           <LogsSection token={token} logs={logs} onRefresh={fetchLogs} />
         )}
       </main>

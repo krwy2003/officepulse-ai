@@ -84,12 +84,24 @@ async def get_embedding(text: str) -> list[float]:
         return fallback_embedding(text, settings.embedding_dim)
 
     try:
-        limit_czasu = httpx.Timeout(8.0, connect=1.0)
+        limit_czasu = httpx.Timeout(20.0, connect=2.0)
         async with httpx.AsyncClient(timeout=limit_czasu) as client:
             odpowiedz = await client.post(
                 f"{settings.ollama_base_url}/api/embed",
                 json={"model": settings.ollama_embed_model, "input": text},
             )
+            # jesli model wektorowy nie byl jeszcze pobrany w Ollama, pobieramy go automatycznie
+            if odpowiedz.status_code == 404:
+                await client.post(
+                    f"{settings.ollama_base_url}/api/pull",
+                    json={"name": settings.ollama_embed_model, "stream": False},
+                    timeout=httpx.Timeout(120.0, connect=3.0),
+                )
+                odpowiedz = await client.post(
+                    f"{settings.ollama_base_url}/api/embed",
+                    json={"model": settings.ollama_embed_model, "input": text},
+                )
+
             if odpowiedz.status_code == 200:
                 dane = odpowiedz.json()
                 lista_wektorow = dane.get("embeddings")

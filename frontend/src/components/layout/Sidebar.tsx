@@ -43,22 +43,24 @@ export function Sidebar({ user, tab, counts, onSelectTab, onLogout }: SidebarPro
           Zgłoszenia ({counts.tickets})
         </button>
 
-        {/* zakladki widoczne tylko dla administratora IT / HR */}
+        {/* zakladka uzytkownikow dostepna wylacznie dla uzytkownikow administracyjnych (admin) */}
         {user.role === 'admin' && (
-          <>
-            <button
-              className={tab === 'users' ? 'nav-btn active' : 'nav-btn'}
-              onClick={() => onSelectTab('users')}
-            >
-              Użytkownicy ({counts.users})
-            </button>
-            <button
-              className={tab === 'logs' ? 'nav-btn active' : 'nav-btn'}
-              onClick={() => onSelectTab('logs')}
-            >
-              Logi zapytań ({counts.logs})
-            </button>
-          </>
+          <button
+            className={tab === 'users' ? 'nav-btn active' : 'nav-btn'}
+            onClick={() => onSelectTab('users')}
+          >
+            Użytkownicy ({counts.users})
+          </button>
+        )}
+
+        {/* logi zapytan dostepne dla administratora oraz dzialu HR (Content Manager) */}
+        {(user.role === 'admin' || user.role === 'hr') && (
+          <button
+            className={tab === 'logs' ? 'nav-btn active' : 'nav-btn'}
+            onClick={() => onSelectTab('logs')}
+          >
+            Logi zapytań ({counts.logs})
+          </button>
         )}
       </nav>
     </aside>

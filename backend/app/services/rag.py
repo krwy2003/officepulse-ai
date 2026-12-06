@@ -287,33 +287,31 @@ async def process_chat(query: str, session_id: str) -> ChatResponse:
     # zapisujemy pytanie uzytkownika w historii rozmowy
     store.add_message(session_id, "user", query, [])
 
-    # jesli zaden sposob wyszukiwania nic nie znalazl to proponujemy kontakt ze wsparciem
+    # jesli w bazie wiedzy nie ma dokumentow na ten temat, nadal prosimy model Ollama o przeanalizowanie pytania
     if len(pasujace_fragmenty) == 0:
+        odpowiedz_ai, tryb_llm = await generate_answer(query, [])
         sugestia = infer_support_team(query)
-        odpowiedz_brak = (
-            "Nie znalazłem w bazie wiedzy dokumentacji odpowiadającej na Twoje pytanie.\n\n"
-            f"Rekomendacja: skontaktuj się z działem {sugestia.recommended_team} "
-            "lub utwórz zgłoszenie przyciskiem poniżej."
-        )
-        store.add_message(session_id, "assistant", odpowiedz_brak, [])
+
+        store.add_message(session_id, "assistant", odpowiedz_ai, [])
 
         czas_ms = int((time.time() - czas_start) * 1000)
         najlepsze_podobienstwo = None
         if len(znalezione_wektorowo) > 0:
             najlepsze_podobienstwo = znalezione_wektorowo[0].similarity
 
-        store.log_query(session_id, query, 0, najlepsze_podobienstwo, True, czas_ms)
+        czy_fallback = tryb_llm != "ollama"
+        store.log_query(session_id, query, 0, najlepsze_podobienstwo, czy_fallback, czas_ms)
 
         return ChatResponse(
             session_id=session_id,
-            answer=odpowiedz_brak,
+            answer=odpowiedz_ai,
             sources=[],
             missing_knowledge=True,
             support_suggestion=sugestia,
-            llm_mode="none",
+            llm_mode=tryb_llm,
         )
 
-    # krok 3 i 4: budujemy prompt ze znalezionych danych i generujemy odpowiedz
+    # krok 3 i 4: gdy znaleziono kontekst w bazie, model Ollama analizuje go i odpowiada wlasnymi slowami
     odpowiedz_ai, tryb_llm = await generate_answer(query, pasujace_fragmenty)
 
     lista_zrodel = []

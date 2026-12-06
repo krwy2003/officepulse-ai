@@ -1,6 +1,6 @@
 import { FormEvent, useState } from 'react'
 import { API_BASE, buildAuthHeaders } from '../../api/client'
-import { UserInfo } from '../../types'
+import { UserInfo, UserRole } from '../../types'
 import { UserModal } from './UserModal'
 
 interface UsersSectionProps {
@@ -18,7 +18,7 @@ export function UsersSection({ token, currentUser, users, onRefresh }: UsersSect
   const [fullName, setFullName] = useState('')
   const [email, setEmail] = useState('')
   const [department, setDepartment] = useState('Engineering')
-  const [role, setRole] = useState<'employee' | 'admin'>('employee')
+  const [role, setRole] = useState<UserRole>('employee')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)

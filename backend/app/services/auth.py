@@ -102,11 +102,21 @@ def get_current_user(
     return user
 
 
-# dodatkowa blokada dla akcji przeznaczonych tylko dla administratora IT / HR
+# blokada dla akcji przeznaczonych wylacznie dla administratora systemu (np. zarzadzanie uzytkownikami)
 def require_admin(user: UserInfo = Depends(get_current_user)) -> UserInfo:
     if user.role != "admin":
         raise HTTPException(
             status_code=403,
-            detail="Brak uprawnień. Ta opcja jest dostępna tylko dla Administratora IT / HR.",
+            detail="Brak uprawnień. Zarządzanie użytkownikami jest dostępne tylko dla Administratora.",
+        )
+    return user
+
+
+# blokada dla zarzadzania baza wiedzy i logami (dostepna dla Administratora oraz HR / Content Managera)
+def require_content_manager(user: UserInfo = Depends(get_current_user)) -> UserInfo:
+    if user.role not in ["admin", "hr"]:
+        raise HTTPException(
+            status_code=403,
+            detail="Brak uprawnień. Ta opcja wymaga roli Administratora lub HR.",
         )
     return user
