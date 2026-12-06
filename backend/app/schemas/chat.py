@@ -1,13 +1,15 @@
 from datetime import datetime
 from typing import Any, Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 
+# zapytanie wysylane przez uzytkownika na czacie
 class ChatRequest(BaseModel):
-    query: str = Field(..., min_length=1, max_length=4000, description="User question")
-    session_id: str = Field(..., min_length=1, max_length=128, description="Conversation session ID")
+    query: str
+    session_id: str
 
 
+# pojedynczy znaleziony fragment dokumentacji z bazy wektorowej
 class SourceChunk(BaseModel):
     chunk_id: str
     document_id: str
@@ -18,12 +20,14 @@ class SourceChunk(BaseModel):
     content: str
 
 
+# podpowiedz do jakiego dzialu zglosic problem gdy w bazie nie ma wiedzy
 class SupportSuggestion(BaseModel):
     recommended_team: str
     reason: str
     can_create_ticket: bool = True
 
 
+# pelna odpowiedz czatu razem ze zrodlami
 class ChatResponse(BaseModel):
     session_id: str
     answer: str
@@ -33,6 +37,7 @@ class ChatResponse(BaseModel):
     llm_mode: str = "ollama"
 
 
+# pojedyncza wiadomosc zapisana w historii sesji
 class ChatMessageInfo(BaseModel):
     id: str
     role: str

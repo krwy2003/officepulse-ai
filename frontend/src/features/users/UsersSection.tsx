@@ -10,6 +10,7 @@ interface UsersSectionProps {
   onRefresh: () => Promise<void>
 }
 
+// zarzadzanie kontami uzytkownikow w panelu administratora (CRUD)
 export function UsersSection({ token, currentUser, users, onRefresh }: UsersSectionProps) {
   const [modalMode, setModalMode] = useState<'create' | 'edit' | null>(null)
   const [editingUserId, setEditingUserId] = useState<string | null>(null)
@@ -45,9 +46,11 @@ export function UsersSection({ token, currentUser, users, onRefresh }: UsersSect
     setError('')
   }
 
+  // zapis nowego lub edytowanego uzytkownika z obsluga komunikatow bledow z backendu
   const handleSaveModal = async (e: FormEvent) => {
     e.preventDefault()
     setError('')
+
     if (modalMode === 'create') {
       const res = await fetch(`${API_BASE}/users`, {
         method: 'POST',
@@ -63,27 +66,30 @@ export function UsersSection({ token, currentUser, users, onRefresh }: UsersSect
       })
       const data = await res.json()
       if (!res.ok) {
-        setError(data.detail || 'Błąd tworzenia użytkownika.')
+        setError(typeof data.detail === 'string' ? data.detail : 'Błąd tworzenia użytkownika.')
         return
       }
       setModalMode(null)
       await onRefresh()
     } else if (modalMode === 'edit' && editingUserId) {
-      const payload: Record<string, string> = {
+      const dane: Record<string, string> = {
         full_name: fullName,
         email,
         department,
         role,
       }
-      if (password.trim()) payload.password = password.trim()
+      if (password.trim() !== '') {
+        dane.password = password.trim()
+      }
+
       const res = await fetch(`${API_BASE}/users/${editingUserId}`, {
         method: 'PUT',
         headers: buildAuthHeaders(token, { 'Content-Type': 'application/json' }),
-        body: JSON.stringify(payload),
+        body: JSON.stringify(dane),
       })
       const data = await res.json()
       if (!res.ok) {
-        setError(data.detail || 'Błąd edycji użytkownika.')
+        setError(typeof data.detail === 'string' ? data.detail : 'Błąd edycji użytkownika.')
         return
       }
       setModalMode(null)
@@ -91,6 +97,7 @@ export function UsersSection({ token, currentUser, users, onRefresh }: UsersSect
     }
   }
 
+  // usuniecie wybranego uzytkownika
   const handleDeleteUser = async (u: UserInfo) => {
     if (!window.confirm(`Usunąć konto "${u.username}"?`)) return
     const res = await fetch(`${API_BASE}/users/${u.id}`, {

@@ -6,38 +6,54 @@ from app.services.chunking import chunk_text, extract_text_from_file
 from app.services.embeddings import get_embedding
 
 
+# przy starcie serwera tworzymy tabele i wgrywamy przykladowe dokumenty jesli baza jest pusta
 async def seed_initial_documents() -> None:
-    """Ensure DB schema/users/tickets exist and index bundled seed documents if empty."""
     try:
         store.ensure_schema_and_seed()
-        existing = store.list_documents()
-        if existing:
+        istniejace = store.list_documents()
+        if len(istniejace) > 0:
             return
     except Exception:
         return
 
-    seed_dir = Path(settings.seed_docs_dir)
-    if not seed_dir.exists():
-        local_seed = Path(__file__).resolve().parents[2] / "seed_docs"
-        seed_dir = local_seed if local_seed.exists() else seed_dir
+    katalog_seed = Path(settings.seed_docs_dir)
+    if not katalog_seed.exists():
+        lokalny_katalog = Path(__file__).resolve().parents[2] / "seed_docs"
+        if lokalny_katalog.exists():
+            katalog_seed = lokalny_katalog
 
-    if not seed_dir.exists():
+    if not katalog_seed.exists():
         return
 
-    for file_path in sorted(seed_dir.glob("*.md")):
-        raw = file_path.read_bytes()
-        text = extract_text_from_file(raw, file_path.name)
-        chunks = chunk_text(text, settings.chunk_size, settings.chunk_overlap)
-        if not chunks:
+    # przechodzimy po plikach markdown w folderze seed_docs i zapisujemy je w bazie
+    pliki = sorted(katalog_seed.glob("*.md"))
+    for sciezka in pliki:
+        surowe_bajty = sciezka.read_bytes()
+        tekst = extract_text_from_file(surowe_bajty, sciezka.name)
+        fragmenty = chunk_text(tekst, settings.chunk_size, settings.chunk_overlap)
+        if len(fragmenty) == 0:
             continue
-        pairs = [(c, await get_embedding(c)) for c in chunks]
-        first_line = text.splitlines()[0].lstrip("# ").strip() if text else file_path.stem
+
+        pary_fragment_wektor = []
+        for frag in fragmenty:
+            wektor = await get_embedding(frag)
+            pary_fragment_wektor.append((frag, wektor))
+
+        linie = tekst.splitlines()
+        if len(linie) > 0:
+            tytul = linie[0].lstrip("# ").strip()
+        else:
+            tytul = sciezka.stem
+
+        if tytul == "":
+            tytul = sciezka.stem
+
         store.create_document(
-            title=first_line or file_path.stem,
-            filename=file_path.name,
+            title=tytul,
+            filename=sciezka.name,
             author="OfficePulse Seed",
-            source_path=f"seed_docs/{file_path.name}",
+            source_path=f"seed_docs/{sciezka.name}",
             content_type="text/markdown",
-            raw_content=text,
-            chunks_with_embeddings=pairs,
+            raw_content=tekst,
+            chunks_with_embeddings=pary_fragment_wektor,
         )

@@ -8,67 +8,132 @@ interface AuthScreenProps {
   onAuthenticated: (token: string, user: UserInfo) => void
 }
 
+// wyrazenia regularne (REGEX) do sprawdzania pol formularza logowania i rejestracji
+const REGEX_LOGIN = /^[a-zA-Z0-9_.-]{2,32}$/
+const REGEX_HASLO_LOGOWANIE = /^\S{4,64}$/
+const REGEX_HASLO_REJESTRACJA = /^(?=.*[a-zA-Z])(?=.*[0-9])\S{6,64}$/
+const REGEX_EMAIL = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/
+const REGEX_IMIE_NAZWISKO = /^[a-zA-ZąćęłńóśźżĄĆĘŁŃÓŚŹŻ\s-]{3,80}$/
+
+// ekran logowania i rejestracji konta
 export function AuthScreen({ theme, onToggleTheme, onAuthenticated }: AuthScreenProps) {
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login')
+
+  // stany dla formularza logowania
   const [loginUser, setLoginUser] = useState('')
   const [loginPass, setLoginPass] = useState('')
+
+  // stany dla formularza rejestracji
   const [regUsername, setRegUsername] = useState('')
   const [regFullName, setRegFullName] = useState('')
   const [regEmail, setRegEmail] = useState('')
   const [regRole, setRegRole] = useState<'employee' | 'admin'>('employee')
   const [regDept, setRegDept] = useState('Engineering')
   const [regPass, setRegPass] = useState('')
+
   const [authError, setAuthError] = useState('')
   const [authBusy, setAuthBusy] = useState(false)
 
+  // obsluga wyslania formularza logowania razem z walidacja regex
   const handleLoginSubmit = async (e: FormEvent) => {
     e.preventDefault()
-    setAuthBusy(true)
     setAuthError('')
+
+    const czystyLogin = loginUser.trim()
+
+    if (!REGEX_LOGIN.test(czystyLogin)) {
+      setAuthError('Login musi mieć od 2 do 32 znaków i może zawierać tylko litery, cyfry oraz znaki . _ -')
+      return
+    }
+
+    if (!REGEX_HASLO_LOGOWANIE.test(loginPass)) {
+      setAuthError('Hasło musi mieć co najmniej 4 znaki i nie może zawierać spacji.')
+      return
+    }
+
+    setAuthBusy(true)
     try {
       const res = await fetch(`${API_BASE}/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username: loginUser, password: loginPass }),
+        body: JSON.stringify({ username: czystyLogin, password: loginPass }),
       })
       const data = await res.json()
+
       if (!res.ok) {
-        setAuthError(data.detail || 'Nieprawidłowe dane logowania.')
+        if (typeof data.detail === 'string') {
+          setAuthError(data.detail)
+        } else {
+          setAuthError('Błąd logowania. Sprawdź wpisane dane.')
+        }
         return
       }
+
       onAuthenticated(data.access_token, data.user)
     } catch {
-      setAuthError('Nie udało się połączyć z serwerem API.')
+      setAuthError('Błąd połączenia z serwerem. Upewnij się, że backend działa.')
     } finally {
       setAuthBusy(false)
     }
   }
 
+  // obsluga wyslania formularza rejestracji razem z walidacja regex kazdego pola
   const handleRegisterSubmit = async (e: FormEvent) => {
     e.preventDefault()
-    setAuthBusy(true)
     setAuthError('')
+
+    const czystyLogin = regUsername.trim()
+    const czysteImie = regFullName.trim()
+    const czystyEmail = regEmail.trim()
+
+    if (!REGEX_LOGIN.test(czystyLogin)) {
+      setAuthError('Login musi mieć od 2 do 32 znaków i może zawierać tylko litery, cyfry oraz znaki . _ -')
+      return
+    }
+
+    if (!REGEX_IMIE_NAZWISKO.test(czysteImie)) {
+      setAuthError('Imię i nazwisko może zawierać tylko litery, spacje i myślnik (min. 3 znaki).')
+      return
+    }
+
+    if (!REGEX_EMAIL.test(czystyEmail)) {
+      setAuthError('Podaj poprawny adres e-mail (np. jan.kowalski@firma.pl).')
+      return
+    }
+
+    if (!REGEX_HASLO_REJESTRACJA.test(regPass)) {
+      setAuthError('Hasło musi mieć min. 6 znaków (bez spacji) oraz zawierać przynajmniej jedną literę i jedną cyfrę.')
+      return
+    }
+
+    setAuthBusy(true)
     try {
       const res = await fetch(`${API_BASE}/auth/register`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          username: regUsername,
-          full_name: regFullName,
-          email: regEmail,
+          username: czystyLogin,
+          full_name: czysteImie,
+          email: czystyEmail,
           role: regRole,
           department: regDept,
           password: regPass,
         }),
       })
       const data = await res.json()
+
       if (!res.ok) {
-        setAuthError(data.detail || 'Nie udało się zarejestrować konta.')
+        if (typeof data.detail === 'string') {
+          setAuthError(data.detail)
+        } else {
+          setAuthError('Rejestracja nie powiodła się. Sprawdź poprawność pól.')
+        }
         return
       }
+
       onAuthenticated(data.access_token, data.user)
     } catch {
-      setAuthError('Nie udało się połączyć z serwerem API.')
+      setAuthError('Błąd połączenia z serwerem. Upewnij się, że backend działa.')
     } finally {
       setAuthBusy(false)
     }
@@ -84,10 +149,11 @@ export function AuthScreen({ theme, onToggleTheme, onAuthenticated }: AuthScreen
           </button>
         </div>
 
+        {/* przelacznik miedzy logowaniem a rejestracja */}
         <div className="auth-tabs">
           <button
             type="button"
-            className={`btn ${authMode === 'login' ? '' : 'secondary'}`}
+            className={authMode === 'login' ? 'btn' : 'btn secondary'}
             onClick={() => {
               setAuthMode('login')
               setAuthError('')
@@ -97,7 +163,7 @@ export function AuthScreen({ theme, onToggleTheme, onAuthenticated }: AuthScreen
           </button>
           <button
             type="button"
-            className={`btn ${authMode === 'register' ? '' : 'secondary'}`}
+            className={authMode === 'register' ? 'btn' : 'btn secondary'}
             onClick={() => {
               setAuthMode('register')
               setAuthError('')
@@ -107,8 +173,11 @@ export function AuthScreen({ theme, onToggleTheme, onAuthenticated }: AuthScreen
           </button>
         </div>
 
+        {/* komunikat bledu jesli walidacja regex lub logowanie w bazie nie przejdzie */}
+        {authError !== '' && <div className="error-alert">{authError}</div>}
+
         {authMode === 'login' ? (
-          <form onSubmit={handleLoginSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <form noValidate onSubmit={handleLoginSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             <div>
               <label className="field-label">Nazwa użytkownika</label>
               <input
@@ -116,7 +185,6 @@ export function AuthScreen({ theme, onToggleTheme, onAuthenticated }: AuthScreen
                 placeholder="np. pracownik lub admin"
                 value={loginUser}
                 onChange={(e) => setLoginUser(e.target.value)}
-                required
               />
             </div>
             <div>
@@ -126,39 +194,38 @@ export function AuthScreen({ theme, onToggleTheme, onAuthenticated }: AuthScreen
                 type="password"
                 value={loginPass}
                 onChange={(e) => setLoginPass(e.target.value)}
-                required
               />
             </div>
-            {authError && <div className="msg-info">{authError}</div>}
             <button className="btn" type="submit" disabled={authBusy}>
               {authBusy ? 'Logowanie...' : 'Zaloguj'}
             </button>
           </form>
         ) : (
-          <form onSubmit={handleRegisterSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <form noValidate onSubmit={handleRegisterSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             <div>
-              <label className="field-label">Login</label>
+              <label className="field-label">Login (2-32 znaki: litery, cyfry, . _ -)</label>
               <input
                 className="input"
+                placeholder="np. jkowalski"
                 value={regUsername}
                 onChange={(e) => setRegUsername(e.target.value)}
-                required
               />
             </div>
             <div>
               <label className="field-label">Imię i nazwisko</label>
               <input
                 className="input"
+                placeholder="np. Jan Kowalski"
                 value={regFullName}
                 onChange={(e) => setRegFullName(e.target.value)}
-                required
               />
             </div>
             <div>
               <label className="field-label">E-mail</label>
               <input
                 className="input"
-                type="email"
+                type="text"
+                placeholder="np. jan.kowalski@firma.pl"
                 value={regEmail}
                 onChange={(e) => setRegEmail(e.target.value)}
               />
@@ -185,16 +252,14 @@ export function AuthScreen({ theme, onToggleTheme, onAuthenticated }: AuthScreen
               </select>
             </div>
             <div>
-              <label className="field-label">Hasło</label>
+              <label className="field-label">Hasło (min. 6 znaków, litera i cyfra)</label>
               <input
                 className="input"
                 type="password"
                 value={regPass}
                 onChange={(e) => setRegPass(e.target.value)}
-                required
               />
             </div>
-            {authError && <div className="msg-info">{authError}</div>}
             <button className="btn" type="submit" disabled={authBusy}>
               {authBusy ? 'Rejestracja...' : 'Zarejestruj'}
             </button>

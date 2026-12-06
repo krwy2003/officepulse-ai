@@ -13,6 +13,7 @@ interface SidebarProps {
   onLogout: () => void
 }
 
+// boczny pasek nawigacji z nazwa uzytkownika, przyciskiem wylogowania i zakladkami
 export function Sidebar({ user, tab, counts, onSelectTab, onLogout }: SidebarProps) {
   return (
     <aside className="sidebar">
@@ -26,31 +27,33 @@ export function Sidebar({ user, tab, counts, onSelectTab, onLogout }: SidebarPro
       </div>
 
       <nav className="nav">
-        <button className={`nav-btn ${tab === 'chat' ? 'active' : ''}`} onClick={() => onSelectTab('chat')}>
+        <button className={tab === 'chat' ? 'nav-btn active' : 'nav-btn'} onClick={() => onSelectTab('chat')}>
           Czat
         </button>
         <button
-          className={`nav-btn ${tab === 'documents' ? 'active' : ''}`}
+          className={tab === 'documents' ? 'nav-btn active' : 'nav-btn'}
           onClick={() => onSelectTab('documents')}
         >
           Baza wiedzy ({counts.documents})
         </button>
         <button
-          className={`nav-btn ${tab === 'tickets' ? 'active' : ''}`}
+          className={tab === 'tickets' ? 'nav-btn active' : 'nav-btn'}
           onClick={() => onSelectTab('tickets')}
         >
           Zgłoszenia ({counts.tickets})
         </button>
+
+        {/* zakladki widoczne tylko dla administratora IT / HR */}
         {user.role === 'admin' && (
           <>
             <button
-              className={`nav-btn ${tab === 'users' ? 'active' : ''}`}
+              className={tab === 'users' ? 'nav-btn active' : 'nav-btn'}
               onClick={() => onSelectTab('users')}
             >
               Użytkownicy ({counts.users})
             </button>
             <button
-              className={`nav-btn ${tab === 'logs' ? 'active' : ''}`}
+              className={tab === 'logs' ? 'nav-btn active' : 'nav-btn'}
               onClick={() => onSelectTab('logs')}
             >
               Logi zapytań ({counts.logs})

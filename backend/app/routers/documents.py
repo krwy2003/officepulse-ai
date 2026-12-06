@@ -21,6 +21,7 @@ from app.services.embeddings import get_embedding
 router = APIRouter(prefix="/documents", tags=["Documents CRUD"])
 
 
+# wgrywanie nowego dokumentu z pliku (.md, .txt, .pdf) i zapisanie jego wektorow w bazie
 @router.post("", response_model=DocumentUploadResponse, status_code=201)
 async def upload_document(
     file: UploadFile = File(...),
@@ -28,113 +29,150 @@ async def upload_document(
     author: str = Form(default="Administrator IT"),
     current_user: UserInfo = Depends(require_admin),
 ) -> DocumentUploadResponse:
-    filename = file.filename or "document.md"
-    lower = filename.lower()
-    if not (lower.endswith(".md") or lower.endswith(".txt") or lower.endswith(".pdf")):
+    nazwa_pliku = file.filename or "document.md"
+    mala_nazwa = nazwa_pliku.lower()
+
+    if not (mala_nazwa.endswith(".md") or mala_nazwa.endswith(".txt") or mala_nazwa.endswith(".pdf")):
         raise HTTPException(
             status_code=400,
-            detail="Obsługiwane formaty dokumentów to wyłącznie Markdown (.md), tekst (.txt) oraz PDF (.pdf).",
+            detail="Obsługiwane formaty dokumentów to tylko .md, .txt oraz .pdf.",
         )
 
-    raw_bytes = await file.read()
-    text = extract_text_from_file(raw_bytes, filename)
-    if not text:
-        raise HTTPException(status_code=400, detail="Przesłany plik jest pusty lub nie udało się wyodrębnić tekstu.")
+    surowe_bajty = await file.read()
+    tekst = extract_text_from_file(surowe_bajty, nazwa_pliku)
+    if tekst == "":
+        raise HTTPException(status_code=400, detail="Przesłany plik jest pusty.")
 
-    chunks = chunk_text(text, settings.chunk_size, settings.chunk_overlap)
-    if not chunks:
+    fragmenty = chunk_text(tekst, settings.chunk_size, settings.chunk_overlap)
+    if len(fragmenty) == 0:
         raise HTTPException(status_code=400, detail="Nie udało się podzielić dokumentu na fragmenty.")
 
-    pairs = [(chunk, await get_embedding(chunk)) for chunk in chunks]
-    resolved_title = (title or "").strip() or os.path.splitext(filename)[0]
-    doc = store.create_document(
-        title=resolved_title,
-        filename=filename,
-        author=author.strip() or current_user.full_name,
-        source_path=f"uploads/{filename}",
+    pary_fragment_wektor = []
+    for frag in fragmenty:
+        wektor = await get_embedding(frag)
+        pary_fragment_wektor.append((frag, wektor))
+
+    tytul_koncowy = (title or "").strip()
+    if tytul_koncowy == "":
+        tytul_koncowy = os.path.splitext(nazwa_pliku)[0]
+
+    autor_koncowy = author.strip() if author.strip() != "" else current_user.full_name
+
+    dok = store.create_document(
+        title=tytul_koncowy,
+        filename=nazwa_pliku,
+        author=autor_koncowy,
+        source_path=f"uploads/{nazwa_pliku}",
         content_type=file.content_type or "text/plain",
-        raw_content=text,
-        chunks_with_embeddings=pairs,
+        raw_content=tekst,
+        chunks_with_embeddings=pary_fragment_wektor,
     )
     return DocumentUploadResponse(
-        document=doc,
-        message=f"Dokument '{doc.title}' został zindeksowany ({doc.chunk_count} fragmentów).",
+        document=dok,
+        message=f"Dokument '{dok.title}' został zindeksowany ({dok.chunk_count} fragmentów).",
     )
 
 
+# dodawanie dokumentu wpisanego bezposrednio w formularzu tekstowym w aplikacji
 @router.post("/text", response_model=DocumentUploadResponse, status_code=201)
 async def create_document_from_text(
     payload: DocumentTextCreate,
     current_user: UserInfo = Depends(require_admin),
 ) -> DocumentUploadResponse:
-    text = payload.content.strip()
-    chunks = chunk_text(text, settings.chunk_size, settings.chunk_overlap)
-    if not chunks:
+    tekst = payload.content.strip()
+    tytul = payload.title.strip()
+    if tytul == "" or len(tekst) < 5:
+        raise HTTPException(status_code=400, detail="Podaj tytuł oraz treść dokumentu.")
+
+    fragmenty = chunk_text(tekst, settings.chunk_size, settings.chunk_overlap)
+    if len(fragmenty) == 0:
         raise HTTPException(status_code=400, detail="Treść dokumentu jest zbyt krótka.")
 
-    pairs = [(chunk, await get_embedding(chunk)) for chunk in chunks]
-    slug = re.sub(r"[^a-z0-9]+", "-", payload.title.lower()).strip("-") or "dokument"
-    fname = (payload.filename or f"{slug}.md").strip()
-    if not fname.endswith((".md", ".txt")):
-        fname = f"{fname}.md"
+    pary_fragment_wektor = []
+    for frag in fragmenty:
+        wektor = await get_embedding(frag)
+        pary_fragment_wektor.append((frag, wektor))
 
-    doc = store.create_document(
-        title=payload.title.strip(),
-        filename=fname,
-        author=payload.author.strip() or current_user.full_name,
-        source_path=f"editor/{fname}",
+    prosta_nazwa = re.sub(r"[^a-z0-9]+", "-", tytul.lower()).strip("-")
+    if prosta_nazwa == "":
+        prosta_nazwa = "dokument"
+
+    nazwa_pliku = (payload.filename or f"{prosta_nazwa}.md").strip()
+    if not (nazwa_pliku.endswith(".md") or nazwa_pliku.endswith(".txt")):
+        nazwa_pliku = nazwa_pliku + ".md"
+
+    autor = payload.author.strip() if payload.author.strip() != "" else current_user.full_name
+
+    dok = store.create_document(
+        title=tytul,
+        filename=nazwa_pliku,
+        author=autor,
+        source_path=f"editor/{nazwa_pliku}",
         content_type="text/markdown",
-        raw_content=text,
-        chunks_with_embeddings=pairs,
+        raw_content=tekst,
+        chunks_with_embeddings=pary_fragment_wektor,
     )
     return DocumentUploadResponse(
-        document=doc,
-        message=f"Utworzono i zindeksowano dokument '{doc.title}' ({doc.chunk_count} fragmentów).",
+        document=dok,
+        message=f"Utworzono i zindeksowano dokument '{dok.title}' ({dok.chunk_count} fragmentów).",
     )
 
 
+# pobranie listy wszystkich dokumentow
 @router.get("", response_model=list[DocumentInfo])
 async def list_documents(current_user: UserInfo = Depends(get_current_user)) -> list[DocumentInfo]:
     return store.list_documents()
 
 
+# pobranie szczegolow jednego dokumentu razem z trescia i chunkami
 @router.get("/{doc_id}", response_model=DocumentDetail)
 async def get_document(doc_id: str, current_user: UserInfo = Depends(get_current_user)) -> DocumentDetail:
-    doc = store.get_document(doc_id)
-    if not doc:
+    dok = store.get_document(doc_id)
+    if dok is None:
         raise HTTPException(status_code=404, detail="Nie znaleziono dokumentu.")
-    return doc
+    return dok
 
 
+# aktualizacja dokumentu i ponowne wyliczenie wektorow jesli zmieniono jego tresc
 @router.put("/{doc_id}", response_model=DocumentInfo)
 async def update_document(
     doc_id: str,
     payload: DocumentUpdate,
     current_user: UserInfo = Depends(require_admin),
 ) -> DocumentInfo:
-    pairs: Optional[list[tuple[str, list[float]]]] = None
-    cleaned_content: Optional[str] = None
+    pary_fragment_wektor = None
+    nowa_tresc = None
+
     if payload.content is not None:
-        cleaned_content = payload.content.strip()
-        chunks = chunk_text(cleaned_content, settings.chunk_size, settings.chunk_overlap)
-        if not chunks:
+        nowa_tresc = payload.content.strip()
+        fragmenty = chunk_text(nowa_tresc, settings.chunk_size, settings.chunk_overlap)
+        if len(fragmenty) == 0:
             raise HTTPException(status_code=400, detail="Treść dokumentu nie może być pusta.")
-        pairs = [(chunk, await get_embedding(chunk)) for chunk in chunks]
 
-    updated = store.update_document(
+        pary_fragment_wektor = []
+        for frag in fragmenty:
+            wektor = await get_embedding(frag)
+            pary_fragment_wektor.append((frag, wektor))
+
+    nowy_tytul = payload.title.strip() if payload.title is not None else None
+    nowy_autor = payload.author.strip() if payload.author is not None else None
+
+    zaktualizowany = store.update_document(
         doc_id=doc_id,
-        title=payload.title.strip() if payload.title is not None else None,
-        author=payload.author.strip() if payload.author is not None else None,
-        raw_content=cleaned_content,
-        chunks_with_embeddings=pairs,
+        title=nowy_tytul,
+        author=nowy_autor,
+        raw_content=nowa_tresc,
+        chunks_with_embeddings=pary_fragment_wektor,
     )
-    if not updated:
+    if zaktualizowany is None:
         raise HTTPException(status_code=404, detail="Nie znaleziono dokumentu.")
-    return updated
+    return zaktualizowany
 
 
+# usuwanie dokumentu z bazy
 @router.delete("/{doc_id}")
 async def delete_document(doc_id: str, current_user: UserInfo = Depends(require_admin)) -> dict[str, str]:
-    if not store.delete_document(doc_id):
+    czy_usunieto = store.delete_document(doc_id)
+    if not czy_usunieto:
         raise HTTPException(status_code=404, detail="Nie znaleziono dokumentu.")
-    return {"message": "Dokument oraz jego wektory zostały usunięte z bazy wiedzy."}
+    return {"message": "Dokument został usunięty z bazy wiedzy."}

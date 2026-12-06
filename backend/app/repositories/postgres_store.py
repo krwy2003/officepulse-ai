@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import json
 from typing import Any, Optional
 
@@ -20,22 +18,23 @@ from app.schemas import (
 from app.services.auth import hash_password
 
 
+# glowne repozytorium laczace sie z baza PostgreSQL oraz rozszerzeniem pgvector
 class PostgresStore:
-    """PostgreSQL + pgvector store with automatic schema migration and full CRUD."""
-
     def __init__(self, dsn: str) -> None:
         self.dsn = dsn
 
-    def _connect(self) -> psycopg.Connection[Any]:
-        conn = psycopg.connect(self.dsn, row_factory=dict_row)
-        register_vector(conn)
-        return conn
+    # otwieramy polaczenie z baza i rejestrujemy obsluge typu vector
+    def _polacz(self) -> psycopg.Connection[Any]:
+        polaczenie = psycopg.connect(self.dsn, row_factory=dict_row)
+        register_vector(polaczenie)
+        return polaczenie
 
+    # sprawdzamy czy wszystkie tabele istnieja i w razie potrzeby dodajemy startowe rekordy
     def ensure_schema_and_seed(self) -> None:
-        """Auto-migrate tables/columns and seed demo users & tickets on existing volumes."""
         with psycopg.connect(self.dsn, row_factory=dict_row) as conn:
             with conn.cursor() as cur:
                 cur.execute("CREATE EXTENSION IF NOT EXISTS vector;")
+
                 cur.execute(
                     """
                     CREATE TABLE IF NOT EXISTS users (
@@ -149,46 +148,29 @@ class PostgresStore:
                     "ALTER TABLE support_tickets ADD COLUMN IF NOT EXISTS priority VARCHAR(32) NOT NULL DEFAULT 'medium';"
                 )
 
-                seed_users = [
-                    (
-                        "pracownik",
-                        "anna.nowak@officepulse.local",
-                        "Anna Nowak (Inżynier)",
-                        "employee",
-                        "Engineering",
-                        hash_password("demo123"),
-                    ),
-                    (
-                        "admin",
-                        "krystian@officepulse.local",
-                        "Krystian Wychowaniec (Admin IT)",
-                        "admin",
-                        "IT / DevOps",
-                        hash_password("admin123"),
-                    ),
-                    (
-                        "hr",
-                        "marta.wisniewska@officepulse.local",
-                        "Marta Wiśniewska (HR Manager)",
-                        "admin",
-                        "HR / People Ops",
-                        hash_password("hr123"),
-                    ),
+                # dodajemy domyslnych uzytkownikow jesli jeszcze ich nie ma w tabeli
+                uzytkownicy_startowi = [
+                    ("pracownik", "anna.nowak@officepulse.local", "Anna Nowak", "employee", "Engineering", hash_password("demo123")),
+                    ("admin", "krystian@officepulse.local", "Krystian Wychowaniec", "admin", "IT / DevOps", hash_password("admin123")),
+                    ("hr", "marta.wisniewska@officepulse.local", "Marta Wiśniewska", "admin", "HR / People Ops", hash_password("hr123")),
                 ]
-                for uname, email, fname, role, dept, phash in seed_users:
+                for login, email, imie, rola, dzial, skrot_hasla in uzytkownicy_startowi:
                     cur.execute(
                         """
                         INSERT INTO users (username, email, full_name, role, department, password_hash)
                         VALUES (%s, %s, %s, %s, %s, %s)
                         ON CONFLICT (username) DO NOTHING;
                         """,
-                        (uname, email, fname, role, dept, phash),
+                        (login, email, imie, rola, dzial, skrot_hasla),
                     )
 
+                # dodajemy startowe zgloszenia jesli tabela jest pusta
                 cur.execute("SELECT COUNT(*) AS cnt FROM support_tickets;")
-                t_cnt = (cur.fetchone() or {}).get("cnt", 0)
-                if t_cnt == 0:
-                    seed_tickets = [
+                wiersz_t = cur.fetchone()
+                liczba_zgloszen = wiersz_t["cnt"] if wiersz_t else 0
+
+                if liczba_zgloszen == 0:
+                    zgloszenia_startowe = [
                         (
                             "seed-sess-1",
                             "Brak dostępu do nowego repozytorium GitLab dla projektu Phoenix",
@@ -217,18 +199,21 @@ class PostgresStore:
                             "pracownik",
                         ),
                     ]
-                    for sid, title, desc, team, prio, st, cby in seed_tickets:
+                    for sesja, tytul, opis, zespol, priorytet, status, autor in zgloszenia_startowe:
                         cur.execute(
                             """
                             INSERT INTO support_tickets (session_id, title, description, target_team, priority, status, created_by)
                             VALUES (%s, %s, %s, %s, %s, %s, %s);
                             """,
-                            (sid, title, desc, team, prio, st, cby),
+                            (sesja, tytul, opis, zespol, priorytet, status, autor),
                         )
 
+                # dodajemy przykladowe logi jesli tabela jest pusta
                 cur.execute("SELECT COUNT(*) AS cnt FROM query_logs;")
-                l_cnt = (cur.fetchone() or {}).get("cnt", 0)
-                if l_cnt == 0:
+                wiersz_l = cur.fetchone()
+                liczba_logow = wiersz_l["cnt"] if wiersz_l else 0
+
+                if liczba_logow == 0:
                     cur.execute(
                         """
                         INSERT INTO query_logs (session_id, query, matched_chunks, top_similarity, used_fallback, latency_ms)
@@ -241,19 +226,18 @@ class PostgresStore:
 
     def check_health(self) -> tuple[str, str]:
         try:
-            with self._connect() as conn:
+            with self._polacz() as conn:
                 with conn.cursor() as cur:
                     cur.execute("SELECT COUNT(*) AS cnt FROM documents;")
-                    row = cur.fetchone()
-                    cnt = row["cnt"] if row else 0
-                    return "ok", f"PostgreSQL + pgvector ({cnt} dokumentów)"
+                    wiersz = cur.fetchone()
+                    ile = wiersz["cnt"] if wiersz else 0
+                    return "ok", f"PostgreSQL + pgvector ({ile} dokumentów)"
         except Exception as exc:
             return "error", f"Błąd połączenia z bazą: {exc}"
 
-    # --- Users CRUD ---
-
+    # operacje na uzytkownikach w bazie SQL
     def get_user_with_hash(self, username: str) -> Optional[tuple[UserInfo, str]]:
-        with self._connect() as conn:
+        with self._polacz() as conn:
             with conn.cursor() as cur:
                 cur.execute(
                     """
@@ -263,14 +247,14 @@ class PostgresStore:
                     """,
                     (username,),
                 )
-                row = cur.fetchone()
-        if not row:
+                wiersz = cur.fetchone()
+        if wiersz is None:
             return None
-        phash = row.pop("password_hash")
-        return UserInfo(**row), phash
+        haslo_hash = wiersz.pop("password_hash")
+        return UserInfo(**wiersz), haslo_hash
 
     def get_user_by_id(self, user_id: str) -> Optional[UserInfo]:
-        with self._connect() as conn:
+        with self._polacz() as conn:
             with conn.cursor() as cur:
                 cur.execute(
                     """
@@ -280,11 +264,13 @@ class PostgresStore:
                     """,
                     (user_id,),
                 )
-                row = cur.fetchone()
-        return UserInfo(**row) if row else None
+                wiersz = cur.fetchone()
+        if wiersz is None:
+            return None
+        return UserInfo(**wiersz)
 
     def list_users(self) -> list[UserInfo]:
-        with self._connect() as conn:
+        with self._polacz() as conn:
             with conn.cursor() as cur:
                 cur.execute(
                     """
@@ -293,14 +279,17 @@ class PostgresStore:
                     ORDER BY created_at ASC;
                     """
                 )
-                rows = cur.fetchall()
-        return [UserInfo(**r) for r in rows]
+                wiersze = cur.fetchall()
+        wynik = []
+        for w in wiersze:
+            wynik.append(UserInfo(**w))
+        return wynik
 
     def create_user(
         self, username: str, email: str, full_name: str, role: str, department: str, password_hash: str
     ) -> UserInfo:
         try:
-            with self._connect() as conn:
+            with self._polacz() as conn:
                 with conn.cursor() as cur:
                     cur.execute(
                         """
@@ -310,9 +299,9 @@ class PostgresStore:
                         """,
                         (username, email, full_name, role, department, password_hash),
                     )
-                    row = cur.fetchone()
+                    wiersz = cur.fetchone()
                 conn.commit()
-            return UserInfo(**row)
+            return UserInfo(**wiersz)
         except psycopg.errors.UniqueViolation as exc:
             raise ValueError("Użytkownik o podanym loginie już istnieje.") from exc
 
@@ -325,36 +314,45 @@ class PostgresStore:
         department: Optional[str] = None,
         password_hash: Optional[str] = None,
     ) -> Optional[UserInfo]:
-        with self._connect() as conn:
+        # najpierw pobieramy obecne dane uzytkownika a potem podmieniamy tylko przeslane pola
+        with self._polacz() as conn:
             with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT email, full_name, role, department, password_hash FROM users WHERE id = %s::uuid;",
+                    (user_id,),
+                )
+                obecny = cur.fetchone()
+                if obecny is None:
+                    return None
+
+                nowy_email = email if email is not None else obecny["email"]
+                nowe_imie = full_name if full_name is not None else obecny["full_name"]
+                nowa_rola = role if role is not None else obecny["role"]
+                nowy_dzial = department if department is not None else obecny["department"]
+                nowe_haslo = password_hash if password_hash is not None else obecny["password_hash"]
+
                 cur.execute(
                     """
                     UPDATE users
-                    SET
-                        email = COALESCE(%s, email),
-                        full_name = COALESCE(%s, full_name),
-                        role = COALESCE(%s, role),
-                        department = COALESCE(%s, department),
-                        password_hash = COALESCE(%s, password_hash)
+                    SET email = %s, full_name = %s, role = %s, department = %s, password_hash = %s
                     WHERE id = %s::uuid
                     RETURNING id::text, username, email, full_name, role, department, created_at;
                     """,
-                    (email, full_name, role, department, password_hash, user_id),
+                    (nowy_email, nowe_imie, nowa_rola, nowy_dzial, nowe_haslo, user_id),
                 )
-                row = cur.fetchone()
+                wiersz = cur.fetchone()
             conn.commit()
-        return UserInfo(**row) if row else None
+        return UserInfo(**wiersz)
 
     def delete_user(self, user_id: str) -> bool:
-        with self._connect() as conn:
+        with self._polacz() as conn:
             with conn.cursor() as cur:
                 cur.execute("DELETE FROM users WHERE id = %s::uuid RETURNING id;", (user_id,))
-                deleted = cur.fetchone() is not None
+                usunieto = cur.fetchone() is not None
             conn.commit()
-        return deleted
+        return usunieto
 
-    # --- Documents CRUD ---
-
+    # operacje CRUD na dokumentach i wektorach w pgvector
     def create_document(
         self,
         title: str,
@@ -365,7 +363,7 @@ class PostgresStore:
         raw_content: str,
         chunks_with_embeddings: list[tuple[str, list[float]]],
     ) -> DocumentInfo:
-        with self._connect() as conn:
+        with self._polacz() as conn:
             with conn.cursor() as cur:
                 cur.execute(
                     """
@@ -375,28 +373,25 @@ class PostgresStore:
                     """,
                     (title, filename, author, source_path, content_type, raw_content, len(chunks_with_embeddings)),
                 )
-                doc_row = cur.fetchone()
-                doc_id = doc_row["id"]
+                dok_wiersz = cur.fetchone()
+                doc_id = dok_wiersz["id"]
 
-                for idx, (content, embedding) in enumerate(chunks_with_embeddings):
+                indeks = 0
+                for tresc, wektor in chunks_with_embeddings:
+                    metadane = json.dumps({"title": title, "author": author, "source_path": source_path})
                     cur.execute(
                         """
                         INSERT INTO document_chunks (document_id, chunk_index, content, embedding, metadata)
                         VALUES (%s::uuid, %s, %s, %s::vector, %s::jsonb);
                         """,
-                        (
-                            doc_id,
-                            idx,
-                            content,
-                            embedding,
-                            json.dumps({"title": title, "author": author, "source_path": source_path}),
-                        ),
+                        (doc_id, indeks, tresc, wektor, metadane),
                     )
+                    indeks += 1
             conn.commit()
-        return DocumentInfo(**doc_row)
+        return DocumentInfo(**dok_wiersz)
 
     def list_documents(self) -> list[DocumentInfo]:
-        with self._connect() as conn:
+        with self._polacz() as conn:
             with conn.cursor() as cur:
                 cur.execute(
                     """
@@ -405,11 +400,14 @@ class PostgresStore:
                     ORDER BY updated_at DESC;
                     """
                 )
-                rows = cur.fetchall()
-        return [DocumentInfo(**r) for r in rows]
+                wiersze = cur.fetchall()
+        wynik = []
+        for w in wiersze:
+            wynik.append(DocumentInfo(**w))
+        return wynik
 
     def get_document(self, doc_id: str) -> Optional[DocumentDetail]:
-        with self._connect() as conn:
+        with self._polacz() as conn:
             with conn.cursor() as cur:
                 cur.execute(
                     """
@@ -419,9 +417,10 @@ class PostgresStore:
                     """,
                     (doc_id,),
                 )
-                doc_row = cur.fetchone()
-                if not doc_row:
+                dok_wiersz = cur.fetchone()
+                if dok_wiersz is None:
                     return None
+
                 cur.execute(
                     """
                     SELECT id::text, chunk_index, content
@@ -431,13 +430,20 @@ class PostgresStore:
                     """,
                     (doc_id,),
                 )
-                chunk_rows = cur.fetchall()
-        raw_text = doc_row.pop("raw_content") or "\n\n".join(c["content"] for c in chunk_rows)
-        return DocumentDetail(
-            **doc_row,
-            raw_content=raw_text,
-            chunks=[DocumentChunkInfo(**c) for c in chunk_rows],
-        )
+                wiersze_chunkow = cur.fetchall()
+
+        pelny_tekst = dok_wiersz.pop("raw_content")
+        if not pelny_tekst:
+            czesci = []
+            for c in wiersze_chunkow:
+                czesci.append(c["content"])
+            pelny_tekst = "\n\n".join(czesci)
+
+        lista_chunkow = []
+        for c in wiersze_chunkow:
+            lista_chunkow.append(DocumentChunkInfo(**c))
+
+        return DocumentDetail(**dok_wiersz, raw_content=pelny_tekst, chunks=lista_chunkow)
 
     def update_document(
         self,
@@ -447,15 +453,16 @@ class PostgresStore:
         raw_content: Optional[str],
         chunks_with_embeddings: Optional[list[tuple[str, list[float]]]],
     ) -> Optional[DocumentInfo]:
-        with self._connect() as conn:
+        with self._polacz() as conn:
             with conn.cursor() as cur:
                 cur.execute("SELECT title, author, source_path FROM documents WHERE id = %s::uuid;", (doc_id,))
-                existing = cur.fetchone()
-                if not existing:
+                istniejacy = cur.fetchone()
+                if istniejacy is None:
                     return None
-                final_title = title if title is not None else existing["title"]
-                final_author = author if author is not None else existing["author"]
-                source_path = existing["source_path"]
+
+                nowy_tytul = title if title is not None else istniejacy["title"]
+                nowy_autor = author if author is not None else istniejacy["author"]
+                sciezka = istniejacy["source_path"]
 
                 if raw_content is not None and chunks_with_embeddings is not None:
                     cur.execute(
@@ -465,24 +472,23 @@ class PostgresStore:
                         WHERE id = %s::uuid
                         RETURNING id::text, title, filename, author, source_path, content_type, status, chunk_count, created_at, updated_at;
                         """,
-                        (final_title, final_author, raw_content, len(chunks_with_embeddings), doc_id),
+                        (nowy_tytul, nowy_autor, raw_content, len(chunks_with_embeddings), doc_id),
                     )
-                    doc_row = cur.fetchone()
+                    dok_wiersz = cur.fetchone()
+
+                    # podmieniamy stare wektory na nowe po zmianie tresci dokumentu
                     cur.execute("DELETE FROM document_chunks WHERE document_id = %s::uuid;", (doc_id,))
-                    for idx, (content, embedding) in enumerate(chunks_with_embeddings):
+                    indeks = 0
+                    for tresc, wektor in chunks_with_embeddings:
+                        metadane = json.dumps({"title": nowy_tytul, "author": nowy_autor, "source_path": sciezka})
                         cur.execute(
                             """
                             INSERT INTO document_chunks (document_id, chunk_index, content, embedding, metadata)
                             VALUES (%s::uuid, %s, %s, %s::vector, %s::jsonb);
                             """,
-                            (
-                                doc_id,
-                                idx,
-                                content,
-                                embedding,
-                                json.dumps({"title": final_title, "author": final_author, "source_path": source_path}),
-                            ),
+                            (doc_id, indeks, tresc, wektor, metadane),
                         )
+                        indeks += 1
                 else:
                     cur.execute(
                         """
@@ -491,22 +497,23 @@ class PostgresStore:
                         WHERE id = %s::uuid
                         RETURNING id::text, title, filename, author, source_path, content_type, status, chunk_count, created_at, updated_at;
                         """,
-                        (final_title, final_author, doc_id),
+                        (nowy_tytul, nowy_autor, doc_id),
                     )
-                    doc_row = cur.fetchone()
+                    dok_wiersz = cur.fetchone()
             conn.commit()
-        return DocumentInfo(**doc_row)
+        return DocumentInfo(**dok_wiersz)
 
     def delete_document(self, doc_id: str) -> bool:
-        with self._connect() as conn:
+        with self._polacz() as conn:
             with conn.cursor() as cur:
                 cur.execute("DELETE FROM documents WHERE id = %s::uuid RETURNING id;", (doc_id,))
-                deleted = cur.fetchone() is not None
+                usunieto = cur.fetchone() is not None
             conn.commit()
-        return deleted
+        return usunieto
 
+    # wyszukiwanie najblizszych wektorow operatorem odleglosci cosinusowej <=>
     def search_chunks(self, query_embedding: list[float], top_k: int) -> list[SourceChunk]:
-        with self._connect() as conn:
+        with self._polacz() as conn:
             with conn.cursor() as cur:
                 cur.execute(
                     """
@@ -525,24 +532,26 @@ class PostgresStore:
                     """,
                     (query_embedding, query_embedding, top_k),
                 )
-                rows = cur.fetchall()
-        return [
-            SourceChunk(
-                chunk_id=r["chunk_id"],
-                document_id=r["document_id"],
-                document_title=r["document_title"],
-                source_path=r["source_path"],
-                author=r["author"],
-                similarity=round(float(r["similarity"]), 4),
-                content=r["content"],
+                wiersze = cur.fetchall()
+
+        wyniki = []
+        for w in wiersze:
+            wyniki.append(
+                SourceChunk(
+                    chunk_id=w["chunk_id"],
+                    document_id=w["document_id"],
+                    document_title=w["document_title"],
+                    source_path=w["source_path"],
+                    author=w["author"],
+                    similarity=round(float(w["similarity"]), 4),
+                    content=w["content"],
+                )
             )
-            for r in rows
-        ]
+        return wyniki
 
-    # --- Chat & Sessions ---
-
+    # historia rozmow czatu
     def ensure_session(self, session_id: str) -> None:
-        with self._connect() as conn:
+        with self._polacz() as conn:
             with conn.cursor() as cur:
                 cur.execute(
                     """
@@ -556,7 +565,7 @@ class PostgresStore:
 
     def add_message(self, session_id: str, role: str, content: str, sources: list[dict[str, Any]]) -> None:
         self.ensure_session(session_id)
-        with self._connect() as conn:
+        with self._polacz() as conn:
             with conn.cursor() as cur:
                 cur.execute(
                     """
@@ -568,7 +577,7 @@ class PostgresStore:
             conn.commit()
 
     def get_session_messages(self, session_id: str) -> list[ChatMessageInfo]:
-        with self._connect() as conn:
+        with self._polacz() as conn:
             with conn.cursor() as cur:
                 cur.execute(
                     """
@@ -579,11 +588,13 @@ class PostgresStore:
                     """,
                     (session_id,),
                 )
-                rows = cur.fetchall()
-        return [ChatMessageInfo(**r) for r in rows]
+                wiersze = cur.fetchall()
+        wynik = []
+        for w in wiersze:
+            wynik.append(ChatMessageInfo(**w))
+        return wynik
 
-    # --- Logs CRUD ---
-
+    # logi zapytan
     def log_query(
         self,
         session_id: str,
@@ -593,7 +604,7 @@ class PostgresStore:
         used_fallback: bool,
         latency_ms: int,
     ) -> None:
-        with self._connect() as conn:
+        with self._polacz() as conn:
             with conn.cursor() as cur:
                 cur.execute(
                     """
@@ -605,7 +616,7 @@ class PostgresStore:
             conn.commit()
 
     def list_query_logs(self, limit: int = 50) -> list[QueryLogInfo]:
-        with self._connect() as conn:
+        with self._polacz() as conn:
             with conn.cursor() as cur:
                 cur.execute(
                     """
@@ -616,27 +627,29 @@ class PostgresStore:
                     """,
                     (limit,),
                 )
-                rows = cur.fetchall()
-        return [QueryLogInfo(**r) for r in rows]
+                wiersze = cur.fetchall()
+        wynik = []
+        for w in wiersze:
+            wynik.append(QueryLogInfo(**w))
+        return wynik
 
     def delete_query_log(self, log_id: str) -> bool:
-        with self._connect() as conn:
+        with self._polacz() as conn:
             with conn.cursor() as cur:
                 cur.execute("DELETE FROM query_logs WHERE id = %s::uuid RETURNING id;", (log_id,))
-                deleted = cur.fetchone() is not None
+                usunieto = cur.fetchone() is not None
             conn.commit()
-        return deleted
+        return usunieto
 
     def clear_query_logs(self) -> int:
-        with self._connect() as conn:
+        with self._polacz() as conn:
             with conn.cursor() as cur:
                 cur.execute("DELETE FROM query_logs;")
-                cnt = cur.rowcount or 0
+                ile = cur.rowcount or 0
             conn.commit()
-        return cnt
+        return ile
 
-    # --- Tickets CRUD ---
-
+    # zgloszenia wsparcia (tickety)
     def create_ticket(
         self,
         session_id: Optional[str],
@@ -646,7 +659,7 @@ class PostgresStore:
         priority: str = "medium",
         created_by: str = "pracownik",
     ) -> TicketInfo:
-        with self._connect() as conn:
+        with self._polacz() as conn:
             with conn.cursor() as cur:
                 cur.execute(
                     """
@@ -656,12 +669,12 @@ class PostgresStore:
                     """,
                     (session_id, title, description, target_team, priority, created_by),
                 )
-                row = cur.fetchone()
+                wiersz = cur.fetchone()
             conn.commit()
-        return TicketInfo(**row)
+        return TicketInfo(**wiersz)
 
     def list_tickets(self) -> list[TicketInfo]:
-        with self._connect() as conn:
+        with self._polacz() as conn:
             with conn.cursor() as cur:
                 cur.execute(
                     """
@@ -670,11 +683,14 @@ class PostgresStore:
                     ORDER BY created_at DESC;
                     """
                 )
-                rows = cur.fetchall()
-        return [TicketInfo(**r) for r in rows]
+                wiersze = cur.fetchall()
+        wynik = []
+        for w in wiersze:
+            wynik.append(TicketInfo(**w))
+        return wynik
 
     def get_ticket(self, ticket_id: str) -> Optional[TicketInfo]:
-        with self._connect() as conn:
+        with self._polacz() as conn:
             with conn.cursor() as cur:
                 cur.execute(
                     """
@@ -684,8 +700,10 @@ class PostgresStore:
                     """,
                     (ticket_id,),
                 )
-                row = cur.fetchone()
-        return TicketInfo(**row) if row else None
+                wiersz = cur.fetchone()
+        if wiersz is None:
+            return None
+        return TicketInfo(**wiersz)
 
     def update_ticket(
         self,
@@ -696,30 +714,39 @@ class PostgresStore:
         priority: Optional[str] = None,
         status: Optional[str] = None,
     ) -> Optional[TicketInfo]:
-        with self._connect() as conn:
+        with self._polacz() as conn:
             with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT title, description, target_team, priority, status FROM support_tickets WHERE id = %s::uuid;",
+                    (ticket_id,),
+                )
+                obecne = cur.fetchone()
+                if obecne is None:
+                    return None
+
+                nowy_tytul = title if title is not None else obecne["title"]
+                nowy_opis = description if description is not None else obecne["description"]
+                nowy_zespol = target_team if target_team is not None else obecne["target_team"]
+                nowy_priorytet = priority if priority is not None else obecne["priority"]
+                nowy_status = status if status is not None else obecne["status"]
+
                 cur.execute(
                     """
                     UPDATE support_tickets
-                    SET
-                        title = COALESCE(%s, title),
-                        description = COALESCE(%s, description),
-                        target_team = COALESCE(%s, target_team),
-                        priority = COALESCE(%s, priority),
-                        status = COALESCE(%s, status)
+                    SET title = %s, description = %s, target_team = %s, priority = %s, status = %s
                     WHERE id = %s::uuid
                     RETURNING id::text, session_id, title, description, target_team, priority, status, created_by, created_at;
                     """,
-                    (title, description, target_team, priority, status, ticket_id),
+                    (nowy_tytul, nowy_opis, nowy_zespol, nowy_priorytet, nowy_status, ticket_id),
                 )
-                row = cur.fetchone()
+                wiersz = cur.fetchone()
             conn.commit()
-        return TicketInfo(**row) if row else None
+        return TicketInfo(**wiersz)
 
     def delete_ticket(self, ticket_id: str) -> bool:
-        with self._connect() as conn:
+        with self._polacz() as conn:
             with conn.cursor() as cur:
                 cur.execute("DELETE FROM support_tickets WHERE id = %s::uuid RETURNING id;", (ticket_id,))
-                deleted = cur.fetchone() is not None
+                usunieto = cur.fetchone() is not None
             conn.commit()
-        return deleted
+        return usunieto

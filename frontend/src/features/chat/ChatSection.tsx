@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { FormEvent, useState } from 'react'
 import { API_BASE, buildAuthHeaders } from '../../api/client'
 import { ChatMessage, UserInfo } from '../../types'
 
@@ -7,19 +7,20 @@ interface ChatSectionProps {
   user: UserInfo
   sessionId: string
   messages: ChatMessage[]
-  setMessages: React.Dispatch<React.SetStateAction<ChatMessage[]>>
+  onAddMessage: (msg: ChatMessage) => void
   suggestedPrompts: string[]
   onRefreshSuggestions: () => void
   onTicketCreated: () => void
   onUnauthorized: () => void
 }
 
+// widok czatu z asystentem AI oraz losowymi propozycjami pytan
 export function ChatSection({
   token,
   user,
   sessionId,
   messages,
-  setMessages,
+  onAddMessage,
   suggestedPrompts,
   onRefreshSuggestions,
   onTicketCreated,
@@ -28,11 +29,19 @@ export function ChatSection({
   const [query, setQuery] = useState('')
   const [sending, setSending] = useState(false)
 
-  const sendChat = async (textToSend: string) => {
-    const trimmed = textToSend.trim()
-    if (!trimmed || sending) return
+  // wysylamy pytanie uzytkownika do endpointu /api/chat i dopisujemy odpowiedz do listy
+  const sendChat = async (tekstPytania: string) => {
+    const czystePytanie = tekstPytanieStrip(tekstPytania)
+    if (czystePytanie === '' || sending) {
+      return
+    }
 
-    setMessages((prev) => [...prev, { id: `u-${Date.now()}`, role: 'user', content: trimmed }])
+    onAddMessage({
+      id: 'u-' + Date.now(),
+      role: 'user',
+      content: czystePytanie,
+    })
+
     setQuery('')
     setSending(true)
 
@@ -40,53 +49,72 @@ export function ChatSection({
       const res = await fetch(`${API_BASE}/chat`, {
         method: 'POST',
         headers: buildAuthHeaders(token, { 'Content-Type': 'application/json' }),
-        body: JSON.stringify({ query: trimmed, session_id: sessionId }),
+        body: JSON.stringify({ query: czystePytanie, session_id: sessionId }),
       })
+
       if (res.status === 401) {
         onUnauthorized()
         return
       }
-      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+
+      if (!res.ok) {
+        onAddMessage({
+          id: 'err-' + Date.now(),
+          role: 'assistant',
+          content: 'Wystąpił błąd podczas pobierania odpowiedzi z serwera.',
+        })
+        return
+      }
+
       const data = await res.json()
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `a-${Date.now()}`,
-          role: 'assistant',
-          content: data.answer,
-          sources: data.sources,
-          missing_knowledge: data.missing_knowledge,
-          support_suggestion: data.support_suggestion,
-          originalQuery: trimmed,
-        },
-      ])
+      onAddMessage({
+        id: 'a-' + Date.now(),
+        role: 'assistant',
+        content: data.answer,
+        sources: data.sources,
+        missing_knowledge: data.missing_knowledge,
+        support_suggestion: data.support_suggestion,
+        originalQuery: czystePytanie,
+      })
     } catch {
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `err-${Date.now()}`,
-          role: 'assistant',
-          content: 'Błąd połączenia z serwerem API.',
-        },
-      ])
+      onAddMessage({
+        id: 'err-' + Date.now(),
+        role: 'assistant',
+        content: 'Błąd połączenia z serwerem API.',
+      })
     } finally {
       setSending(false)
     }
   }
 
+  const tekstPytanieStrip = (tekst: string) => {
+    return tekst.trim()
+  }
+
+  const handleFormSubmit = (e: FormEvent) => {
+    e.preventDefault()
+    void sendChat(query)
+  }
+
+  // gdy w bazie nie ma wiedzy mozemy jednym kliknieciem utworzyc zgloszenie do odpowiedniego dzialu
   const handleCreateTicketFromChat = async (msg: ChatMessage) => {
     if (!msg.support_suggestion) return
+
+    const tekstPytania = msg.originalQuery || msg.content
+    const skroconyTytul = 'Brak w bazie wiedzy: ' + tekstPytania.slice(0, 80)
+
     const res = await fetch(`${API_BASE}/tickets`, {
       method: 'POST',
       headers: buildAuthHeaders(token, { 'Content-Type': 'application/json' }),
       body: JSON.stringify({
         session_id: sessionId,
-        title: `Brak w bazie wiedzy: ${(msg.originalQuery || 'Zapytanie').slice(0, 80)}`,
-        description: msg.originalQuery || msg.content,
+        title: skroconyTytul,
+        description: tekstPytania,
         target_team: msg.support_suggestion.recommended_team,
         priority: 'medium',
       }),
     })
+
     if (res.ok) {
       onTicketCreated()
     }
@@ -95,11 +123,12 @@ export function ChatSection({
   return (
     <>
       <div className="content">
+        {/* losowe propozycje pytan wygenerowane z bazy wiedzy i zgloszen */}
         {suggestedPrompts.length > 0 && (
           <div className="chips">
-            {suggestedPrompts.map((p) => (
-              <button key={p} className="chip" onClick={() => void sendChat(p)}>
-                {p}
+            {suggestedPrompts.map((propozycja) => (
+              <button key={propozycja} className="chip" onClick={() => void sendChat(propozycja)}>
+                {propozycja}
               </button>
             ))}
             <button type="button" className="btn secondary sm" onClick={onRefreshSuggestions}>
@@ -108,9 +137,10 @@ export function ChatSection({
           </div>
         )}
 
+        {/* lista wiadomosci w obecnej rozmowie */}
         <div className="messages">
           {messages.map((m) => (
-            <div key={m.id} className={`msg ${m.role}`}>
+            <div key={m.id} className={m.role === 'user' ? 'msg user' : 'msg assistant'}>
               <div className="msg-author">
                 {m.role === 'assistant' ? 'OfficePulse AI' : user.username}
               </div>
@@ -121,7 +151,7 @@ export function ChatSection({
                   <div>Źródła:</div>
                   {m.sources.map((s) => (
                     <div key={s.chunk_id}>
-                      {s.document_title} ({s.source_path}) — {(s.similarity * 100).toFixed(0)}%
+                      {s.document_title} ({s.source_path}) — {Math.round(s.similarity * 100)}%
                     </div>
                   ))}
                 </div>
@@ -137,24 +167,20 @@ export function ChatSection({
               )}
             </div>
           ))}
+
           {sending && <div className="msg assistant">Generowanie odpowiedzi...</div>}
         </div>
       </div>
 
-      <form
-        className="chat-form"
-        onSubmit={(e) => {
-          e.preventDefault()
-          void sendChat(query)
-        }}
-      >
+      {/* dolny formularz wpisywania nowego pytania */}
+      <form className="chat-form" onSubmit={handleFormSubmit}>
         <input
           className="input"
           placeholder="Wpisz pytanie..."
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
-        <button className="btn" type="submit" disabled={sending || !query.trim()}>
+        <button className="btn" type="submit" disabled={sending || query.trim() === ''}>
           Wyślij
         </button>
       </form>

@@ -1,6 +1,8 @@
+// podstawowe typy zakladek i motywu kolorystycznego
 export type Tab = 'chat' | 'documents' | 'tickets' | 'users' | 'logs'
 export type Theme = 'dark' | 'light'
 
+// dane zalogowanego uzytkownika
 export interface UserInfo {
   id: string
   username: string
@@ -11,6 +13,7 @@ export interface UserInfo {
   created_at?: string
 }
 
+// fragment dokumentu zwracany jako zrodlo odpowiedzi w czacie
 export interface SourceChunk {
   chunk_id: string
   document_id: string
@@ -21,12 +24,14 @@ export interface SourceChunk {
   content: string
 }
 
+// podpowiedz kontaktu ze wsparciem gdy w bazie brakuje informacji
 export interface SupportSuggestion {
   recommended_team: string
   reason: string
   can_create_ticket: boolean
 }
 
+// pojedyncza wiadomosc wyswietlana w oknie czatu
 export interface ChatMessage {
   id: string
   role: 'user' | 'assistant'
@@ -37,6 +42,7 @@ export interface ChatMessage {
   originalQuery?: string
 }
 
+// dane dokumentu na liscie w bazie wiedzy
 export interface DocumentInfo {
   id: string
   title: string
@@ -50,11 +56,13 @@ export interface DocumentInfo {
   updated_at: string
 }
 
+// szczegolowe dane dokumentu razem z cala trescia i podzialem na chunki
 export interface DocumentDetail extends DocumentInfo {
   raw_content: string
   chunks: { id: string; chunk_index: number; content: string }[]
 }
 
+// dane zgloszenia wsparcia (ticketu)
 export interface TicketInfo {
   id: string
   session_id: string | null
@@ -67,6 +75,7 @@ export interface TicketInfo {
   created_at: string
 }
 
+// wpis w logach zapytan wyswietlany dla administratora
 export interface QueryLogInfo {
   id: string
   session_id: string
@@ -78,6 +87,7 @@ export interface QueryLogInfo {
   created_at: string
 }
 
+// lista dzialow wsparcia dostepna przy tworzeniu zgloszenia
 export const TEAMS = [
   'IT Helpdesk / SysAdmin',
   'Zespół DevOps / Platform',

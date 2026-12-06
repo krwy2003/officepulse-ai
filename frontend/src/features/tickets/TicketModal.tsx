@@ -18,6 +18,7 @@ interface TicketModalProps {
   onClose: () => void
 }
 
+// okienko dodawania nowego zgloszenia lub edycji istniejacego
 export function TicketModal({
   mode,
   isAdmin,
@@ -43,6 +44,7 @@ export function TicketModal({
             Zamknij
           </button>
         </div>
+
         <div>
           <label className="field-label">Tytuł</label>
           <input
@@ -52,6 +54,7 @@ export function TicketModal({
             required
           />
         </div>
+
         <div className="form-grid">
           <div>
             <label className="field-label">Zespół</label>
@@ -63,6 +66,7 @@ export function TicketModal({
               ))}
             </select>
           </div>
+
           <div>
             <label className="field-label">Priorytet</label>
             <select
@@ -75,6 +79,7 @@ export function TicketModal({
               <option value="high">high</option>
             </select>
           </div>
+
           {mode === 'edit' && isAdmin && (
             <div>
               <label className="field-label">Status</label>
@@ -90,6 +95,7 @@ export function TicketModal({
             </div>
           )}
         </div>
+
         <div>
           <label className="field-label">Opis</label>
           <textarea
@@ -99,6 +105,7 @@ export function TicketModal({
             required
           />
         </div>
+
         <div className="actions-row" style={{ justifyContent: 'flex-end' }}>
           <button className="btn secondary" type="button" onClick={onClose}>
             Anuluj

@@ -1,3 +1,4 @@
+# zbiorczy import modeli zebysmy mogli wygodnie pobierac je z app.schemas
 from app.schemas.auth import (
     LoginRequest,
     LoginResponse,
@@ -28,30 +29,3 @@ from app.schemas.tickets import (
     TicketStatusUpdate,
     TicketUpdate,
 )
-
-__all__ = [
-    "ChatMessageInfo",
-    "ChatRequest",
-    "ChatResponse",
-    "DocumentChunkInfo",
-    "DocumentDetail",
-    "DocumentInfo",
-    "DocumentTextCreate",
-    "DocumentUpdate",
-    "DocumentUploadResponse",
-    "HealthResponse",
-    "LoginRequest",
-    "LoginResponse",
-    "QueryLogInfo",
-    "RegisterRequest",
-    "ServiceStatus",
-    "SourceChunk",
-    "SupportSuggestion",
-    "TicketCreate",
-    "TicketInfo",
-    "TicketStatusUpdate",
-    "TicketUpdate",
-    "UserCreateRequest",
-    "UserInfo",
-    "UserUpdateRequest",
-]

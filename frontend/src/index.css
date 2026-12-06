@@ -366,6 +366,14 @@ body {
   margin-top: 6px;
 }
 
+.error-alert {
+  padding: 8px 10px;
+  border: 1px solid var(--text);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 13px;
+}
+
 @media (max-width: 760px) {
   .layout {
     grid-template-columns: 1fr;

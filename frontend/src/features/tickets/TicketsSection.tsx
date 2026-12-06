@@ -11,6 +11,7 @@ interface TicketsSectionProps {
   onRefresh: () => Promise<void>
 }
 
+// sekcja zgloszen wsparcia z filtrowaniem statusu i operacjami CRUD
 export function TicketsSection({ token, user, sessionId, tickets, onRefresh }: TicketsSectionProps) {
   const [ticketFilter, setTicketFilter] = useState<string>('all')
   const [modalMode, setModalMode] = useState<'create' | 'edit' | null>(null)
@@ -41,8 +42,10 @@ export function TicketsSection({ token, user, sessionId, tickets, onRefresh }: T
     setStatus(t.status)
   }
 
+  // zapis nowego lub zaktualizowanego zgloszenia
   const handleSaveModal = async (e: FormEvent) => {
     e.preventDefault()
+
     if (modalMode === 'create') {
       const res = await fetch(`${API_BASE}/tickets`, {
         method: 'POST',
@@ -60,17 +63,20 @@ export function TicketsSection({ token, user, sessionId, tickets, onRefresh }: T
         await onRefresh()
       }
     } else if (modalMode === 'edit' && editingTicketId) {
-      const body: Record<string, string> = {
+      const dane: Record<string, string> = {
         title,
         description,
         target_team: team,
         priority,
       }
-      if (user.role === 'admin') body.status = status
+      if (user.role === 'admin') {
+        dane.status = status
+      }
+
       const res = await fetch(`${API_BASE}/tickets/${editingTicketId}`, {
         method: 'PUT',
         headers: buildAuthHeaders(token, { 'Content-Type': 'application/json' }),
-        body: JSON.stringify(body),
+        body: JSON.stringify(dane),
       })
       if (res.ok) {
         setModalMode(null)
@@ -79,6 +85,7 @@ export function TicketsSection({ token, user, sessionId, tickets, onRefresh }: T
     }
   }
 
+  // szybka zmiana statusu z listy rozwijanej w tabeli (dla administratora)
   const handleQuickStatus = async (ticketId: string, nextStatus: string) => {
     if (user.role !== 'admin') return
     const res = await fetch(`${API_BASE}/tickets/${ticketId}`, {
@@ -89,6 +96,7 @@ export function TicketsSection({ token, user, sessionId, tickets, onRefresh }: T
     if (res.ok) await onRefresh()
   }
 
+  // usuwanie zgloszenia
   const handleDeleteTicket = async (t: TicketInfo) => {
     if (!window.confirm(`Usunąć zgłoszenie "${t.title}"?`)) return
     const res = await fetch(`${API_BASE}/tickets/${t.id}`, {
@@ -98,8 +106,13 @@ export function TicketsSection({ token, user, sessionId, tickets, onRefresh }: T
     if (res.ok) await onRefresh()
   }
 
-  const filteredTickets =
-    ticketFilter === 'all' ? tickets : tickets.filter((t) => t.status === ticketFilter)
+  // filtrowanie zgloszen po wybranym statusie
+  const filteredTickets: TicketInfo[] = []
+  for (const t of tickets) {
+    if (ticketFilter === 'all' || t.status === ticketFilter) {
+      filteredTickets.push(t)
+    }
+  }
 
   return (
     <div className="content">
@@ -140,7 +153,7 @@ export function TicketsSection({ token, user, sessionId, tickets, onRefresh }: T
             </thead>
             <tbody>
               {filteredTickets.map((t) => {
-                const canModify =
+                const czyMozeEdytowac =
                   user.role === 'admin' || t.created_by.toLowerCase() === user.username.toLowerCase()
                 return (
                   <tr key={t.id}>
@@ -168,7 +181,7 @@ export function TicketsSection({ token, user, sessionId, tickets, onRefresh }: T
                       )}
                     </td>
                     <td>
-                      {canModify && (
+                      {czyMozeEdytowac && (
                         <div className="actions-row">
                           <button className="btn secondary sm" onClick={() => openEditModal(t)}>
                             Edytuj

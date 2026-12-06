@@ -6,18 +6,17 @@ interface TopbarProps {
   onToggleTheme: () => void
 }
 
-const TAB_TITLES: Record<Tab, string> = {
-  chat: 'Czat',
-  documents: 'Baza wiedzy',
-  tickets: 'Zgłoszenia',
-  users: 'Użytkownicy',
-  logs: 'Logi zapytań',
-}
-
+// gorny pasek pokazujacy nazwe wybranej sekcji oraz przycisk zmiany motywu
 export function Topbar({ tab, theme, onToggleTheme }: TopbarProps) {
+  let tytul = 'Czat'
+  if (tab === 'documents') tytul = 'Baza wiedzy'
+  if (tab === 'tickets') tytul = 'Zgłoszenia'
+  if (tab === 'users') tytul = 'Użytkownicy'
+  if (tab === 'logs') tytul = 'Logi zapytań'
+
   return (
     <header className="topbar">
-      <h2>{TAB_TITLES[tab]}</h2>
+      <h2>{tytul}</h2>
       <button type="button" className="btn secondary sm" onClick={onToggleTheme}>
         {theme === 'dark' ? 'Tryb jasny' : 'Tryb ciemny'}
       </button>

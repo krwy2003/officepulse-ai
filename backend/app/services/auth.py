@@ -5,25 +5,31 @@ import json
 import time
 from typing import Optional
 
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.config import settings
-from app.schemas import UserInfo
+from app.schemas.auth import UserInfo
 
+# prosty schemat autoryzacji przez naglowek Authorization: Bearer <token>
 bearer_scheme = HTTPBearer(auto_error=False)
 
 
+# funkcja zamienia haslo na skrot SHA-256 zebysmy nie trzymali czystego tekstu w bazie
 def hash_password(password: str) -> str:
-    return hashlib.sha256(password.encode("utf-8")).hexdigest()
+    tekst_bajty = password.encode("utf-8")
+    return hashlib.sha256(tekst_bajty).hexdigest()
 
 
+# porownujemy podane haslo z zahashowanym haslem z bazy
 def verify_password(password: str, password_hash: str) -> bool:
-    return hmac.compare_digest(hash_password(password), password_hash)
+    obliczony_hash = hash_password(password)
+    return obliczony_hash == password_hash
 
 
+# tworzymy prosty token sesji podpisany kluczem z konfiguracji
 def create_access_token(user: UserInfo) -> str:
-    payload = {
+    dane = {
         "uid": user.id,
         "sub": user.username,
         "email": user.email,
@@ -32,57 +38,75 @@ def create_access_token(user: UserInfo) -> str:
         "department": user.department,
         "exp": int(time.time()) + settings.token_ttl_seconds,
     }
-    raw = json.dumps(payload, separators=(",", ":")).encode("utf-8")
-    b64 = base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
-    sig = hmac.new(settings.auth_secret.encode("utf-8"), b64.encode("ascii"), hashlib.sha256).hexdigest()
-    return f"{b64}.{sig}"
+
+    # zamieniamy slownik na tekst json i kodujemy w base64
+    dane_json = json.dumps(dane).encode("utf-8")
+    zakodowane = base64.urlsafe_b64encode(dane_json).decode("ascii").rstrip("=")
+
+    # generujemy podpis hmac zeby nikt nie mogl recznie podmienic roli w tokenie
+    klucz = settings.auth_secret.encode("utf-8")
+    podpis = hmac.new(klucz, zakodowane.encode("ascii"), hashlib.sha256).hexdigest()
+
+    return zakodowane + "." + podpis
 
 
+# odczytujemy dane uzytkownika z tokenu i sprawdzamy czy token jest wazny
 def decode_access_token(token: str) -> Optional[UserInfo]:
+    if "." not in token:
+        return None
+
+    czesci = token.split(".", 1)
+    zakodowane = czesci[0]
+    otrzymany_podpis = czesci[1]
+
+    klucz = settings.auth_secret.encode("utf-8")
+    oczekiwany_podpis = hmac.new(klucz, zakodowane.encode("ascii"), hashlib.sha256).hexdigest()
+
+    if otrzymany_podpis != oczekiwany_podpis:
+        return None
+
     try:
-        b64, sig = token.split(".", 1)
-        expected_sig = hmac.new(
-            settings.auth_secret.encode("utf-8"), b64.encode("ascii"), hashlib.sha256
-        ).hexdigest()
-        if not hmac.compare_digest(sig, expected_sig):
+        # uzupelniamy znaki '=' wymagane przez dekoder base64
+        brakujace = (4 - len(zakodowane) % 4) % 4
+        uzupelnione = zakodowane + ("=" * brakujace)
+        zdekodowane_bajty = base64.urlsafe_b64decode(uzupelnione)
+        dane = json.loads(zdekodowane_bajty.decode("utf-8"))
+
+        # sprawdzamy czy token nie wygasl
+        if dane.get("exp", 0) < time.time():
             return None
-        padded = b64 + "=" * (-len(b64) % 4)
-        payload = json.loads(base64.urlsafe_b64decode(padded).decode("utf-8"))
-        if payload.get("exp", 0) < time.time():
-            return None
+
         return UserInfo(
-            id=payload.get("uid", payload["sub"]),
-            username=payload["sub"],
-            email=payload.get("email", ""),
-            full_name=payload["full_name"],
-            role=payload["role"],
-            department=payload["department"],
+            id=dane.get("uid", dane["sub"]),
+            username=dane["sub"],
+            email=dane.get("email", ""),
+            full_name=dane["full_name"],
+            role=dane["role"],
+            department=dane["department"],
         )
     except Exception:
         return None
 
 
+# zaleznosc FastAPI sprawdzajaca czy uzytkownik jest zalogowany
 def get_current_user(
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme),
 ) -> UserInfo:
-    if not credentials or not credentials.credentials:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Wymagane logowanie (brak tokenu Bearer).",
-        )
+    if credentials is None or not credentials.credentials:
+        raise HTTPException(status_code=401, detail="Musisz się zalogować, aby wykonać tę akcję.")
+
     user = decode_access_token(credentials.credentials)
-    if not user:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Nieprawidłowy lub wygasły token sesji.",
-        )
+    if user is None:
+        raise HTTPException(status_code=401, detail="Sesja wygasła lub token jest nieprawidłowy.")
+
     return user
 
 
+# dodatkowa blokada dla akcji przeznaczonych tylko dla administratora IT / HR
 def require_admin(user: UserInfo = Depends(get_current_user)) -> UserInfo:
     if user.role != "admin":
         raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Brak uprawnień. Operacja dostępna wyłącznie dla Administratora IT / HR.",
+            status_code=403,
+            detail="Brak uprawnień. Ta opcja jest dostępna tylko dla Administratora IT / HR.",
         )
     return user

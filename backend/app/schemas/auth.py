@@ -1,8 +1,9 @@
 from datetime import datetime
 from typing import Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 
+# podstawowe dane uzytkownika zwracane przez API (bez hasla)
 class UserInfo(BaseModel):
     id: str
     username: str
@@ -13,37 +14,42 @@ class UserInfo(BaseModel):
     created_at: Optional[datetime] = None
 
 
+# dane wysylane w formularzu logowania (dokladna walidacja regex jest w routerze)
 class LoginRequest(BaseModel):
-    username: str = Field(..., min_length=1, max_length=64)
-    password: str = Field(..., min_length=1, max_length=128)
+    username: str
+    password: str
 
 
+# dane wysylane w formularzu rejestracji nowego konta
 class RegisterRequest(BaseModel):
-    username: str = Field(..., min_length=3, max_length=64)
-    email: str = Field(default="", max_length=128)
-    full_name: str = Field(..., min_length=2, max_length=120)
-    role: str = Field(default="employee", pattern="^(employee|admin)$")
-    department: str = Field(default="Engineering", min_length=2, max_length=64)
-    password: str = Field(..., min_length=4, max_length=128)
+    username: str
+    email: str = ""
+    full_name: str
+    role: str = "employee"
+    department: str = "Engineering"
+    password: str
 
 
+# dane do tworzenia uzytkownika z poziomu panelu administratora
 class UserCreateRequest(BaseModel):
-    username: str = Field(..., min_length=3, max_length=64)
-    email: str = Field(default="", max_length=128)
-    full_name: str = Field(..., min_length=2, max_length=120)
-    role: str = Field(default="employee", pattern="^(employee|admin)$")
-    department: str = Field(default="Engineering", min_length=2, max_length=64)
-    password: str = Field(..., min_length=4, max_length=128)
+    username: str
+    email: str = ""
+    full_name: str
+    role: str = "employee"
+    department: str = "Engineering"
+    password: str
 
 
+# pola ktore mozna zaktualizowac przy edycji uzytkownika
 class UserUpdateRequest(BaseModel):
-    email: Optional[str] = Field(default=None, max_length=128)
-    full_name: Optional[str] = Field(default=None, min_length=2, max_length=120)
-    role: Optional[str] = Field(default=None, pattern="^(employee|admin)$")
-    department: Optional[str] = Field(default=None, min_length=2, max_length=64)
-    password: Optional[str] = Field(default=None, min_length=4, max_length=128)
+    email: Optional[str] = None
+    full_name: Optional[str] = None
+    role: Optional[str] = None
+    department: Optional[str] = None
+    password: Optional[str] = None
 
 
+# odpowiedz po udanym logowaniu lub rejestracji
 class LoginResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"

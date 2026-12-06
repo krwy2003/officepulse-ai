@@ -8,6 +8,7 @@ from app.routers import auth, chat, documents, logs, system, tickets, users
 from app.services.seeder import seed_initial_documents
 
 
+# przy uruchomieniu serwera sprawdzamy baze danych i ladujemy startowe dokumenty
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await seed_initial_documents()
@@ -17,10 +18,11 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title=settings.app_name,
     version=settings.app_version,
-    description="Lokalny asystent AI (RAG) wspierający zespoły Tech/IT oraz onboarding — architektura modułowa.",
+    description="Lokalny asystent AI (RAG) wspierający zespoły IT oraz onboarding.",
     lifespan=lifespan,
 )
 
+# zezwalamy frontendowi React na wysylanie zapytan do naszego API
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -29,6 +31,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# podpinamy wszystkie moduly z endpointami
 app.include_router(system.router)
 app.include_router(auth.router)
 app.include_router(users.router)

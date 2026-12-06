@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import math
 import uuid
 from datetime import datetime, timezone
@@ -18,59 +16,74 @@ from app.schemas import (
 from app.services.auth import hash_password
 
 
-def _cosine_similarity(a: list[float], b: list[float]) -> float:
-    dot = sum(x * y for x, y in zip(a, b))
-    na = math.sqrt(sum(x * x for x in a)) or 1.0
-    nb = math.sqrt(sum(y * y for y in b)) or 1.0
-    return dot / (na * nb)
+# obliczamy podobienstwo cosinusowe dwoch wektorow ze wzoru z algebry
+def _podobienstwo_cosinusowe(wektor_a: list[float], wektor_b: list[float]) -> float:
+    iloczyn = 0.0
+    suma_a = 0.0
+    suma_b = 0.0
+
+    for i in range(len(wektor_a)):
+        iloczyn += wektor_a[i] * wektor_b[i]
+        suma_a += wektor_a[i] * wektor_a[i]
+        suma_b += wektor_b[i] * wektor_b[i]
+
+    dlugosc_a = math.sqrt(suma_a)
+    dlugosc_b = math.sqrt(suma_b)
+    if dlugosc_a == 0 or dlugosc_b == 0:
+        return 0.0
+
+    return iloczyn / (dlugosc_a * dlugosc_b)
 
 
+# prosta baza danych w pamieci RAM uzywana do testow i uruchamiania bez Dockera
 class InMemoryStore:
-    """In-memory vector & relational store with full CRUD for unit tests and local zero-DB runs."""
-
     def __init__(self) -> None:
-        now = datetime.now(timezone.utc)
-        self.documents: dict[str, dict[str, Any]] = {}
-        self.chunks: list[dict[str, Any]] = []
-        self.sessions: dict[str, dict[str, Any]] = {}
-        self.messages: list[dict[str, Any]] = []
+        teraz = datetime.now(timezone.utc)
+        self.documents = {}
+        self.chunks = []
+        self.sessions = {}
+        self.messages = []
 
-        u1_id = str(uuid.uuid4())
-        u2_id = str(uuid.uuid4())
-        u3_id = str(uuid.uuid4())
-        self.users: dict[str, dict[str, Any]] = {
-            u1_id: {
-                "id": u1_id,
+        # dodajemy trzy startowe konta uzytkownikow na potrzeby testow i prezentacji
+        id_prac = str(uuid.uuid4())
+        id_adm = str(uuid.uuid4())
+        id_hr = str(uuid.uuid4())
+
+        self.users = {
+            id_prac: {
+                "id": id_prac,
                 "username": "pracownik",
                 "email": "anna.nowak@officepulse.local",
-                "full_name": "Anna Nowak (Inżynier)",
+                "full_name": "Anna Nowak",
                 "role": "employee",
                 "department": "Engineering",
                 "password_hash": hash_password("demo123"),
-                "created_at": now,
+                "created_at": teraz,
             },
-            u2_id: {
-                "id": u2_id,
+            id_adm: {
+                "id": id_adm,
                 "username": "admin",
                 "email": "krystian@officepulse.local",
-                "full_name": "Krystian Wychowaniec (Admin IT)",
+                "full_name": "Krystian Wychowaniec",
                 "role": "admin",
                 "department": "IT / DevOps",
                 "password_hash": hash_password("admin123"),
-                "created_at": now,
+                "created_at": teraz,
             },
-            u3_id: {
-                "id": u3_id,
+            id_hr: {
+                "id": id_hr,
                 "username": "hr",
                 "email": "marta.wisniewska@officepulse.local",
-                "full_name": "Marta Wiśniewska (HR Manager)",
+                "full_name": "Marta Wiśniewska",
                 "role": "admin",
                 "department": "HR / People Ops",
                 "password_hash": hash_password("hr123"),
-                "created_at": now,
+                "created_at": teraz,
             },
         }
-        self.query_logs: list[dict[str, Any]] = [
+
+        # przykladowe wpisy w logach zapytan
+        self.query_logs = [
             {
                 "id": str(uuid.uuid4()),
                 "session_id": "seed-sess-1",
@@ -79,7 +92,7 @@ class InMemoryStore:
                 "top_similarity": 0.78,
                 "used_fallback": False,
                 "latency_ms": 142,
-                "created_at": now,
+                "created_at": teraz,
             },
             {
                 "id": str(uuid.uuid4()),
@@ -89,10 +102,12 @@ class InMemoryStore:
                 "top_similarity": 0.14,
                 "used_fallback": True,
                 "latency_ms": 88,
-                "created_at": now,
+                "created_at": teraz,
             },
         ]
-        self.tickets: list[dict[str, Any]] = [
+
+        # startowe zgloszenia w systemie
+        self.tickets = [
             {
                 "id": str(uuid.uuid4()),
                 "session_id": "seed-sess-1",
@@ -102,7 +117,7 @@ class InMemoryStore:
                 "priority": "high",
                 "status": "open",
                 "created_by": "pracownik",
-                "created_at": now,
+                "created_at": teraz,
             },
             {
                 "id": str(uuid.uuid4()),
@@ -113,7 +128,7 @@ class InMemoryStore:
                 "priority": "medium",
                 "status": "in_progress",
                 "created_by": "pracownik",
-                "created_at": now,
+                "created_at": teraz,
             },
             {
                 "id": str(uuid.uuid4()),
@@ -124,7 +139,7 @@ class InMemoryStore:
                 "priority": "low",
                 "status": "open",
                 "created_by": "pracownik",
-                "created_at": now,
+                "created_at": teraz,
             },
         ]
 
@@ -132,11 +147,10 @@ class InMemoryStore:
         return
 
     def check_health(self) -> tuple[str, str]:
-        return "ok", f"In-memory store ({len(self.documents)} dokumentów, {len(self.users)} użytkowników)"
+        return "ok", f"Baza w pamięci ({len(self.documents)} dokumentów)"
 
-    # --- Users CRUD ---
-
-    def _to_user_info(self, u: dict[str, Any]) -> UserInfo:
+    # pomocnicza zamiana slownika na obiekt UserInfo
+    def _zamien_na_user_info(self, u: dict[str, Any]) -> UserInfo:
         return UserInfo(
             id=u["id"],
             username=u["username"],
@@ -147,29 +161,36 @@ class InMemoryStore:
             created_at=u.get("created_at"),
         )
 
+    # szukamy uzytkownika po loginie razem z hashem hasla do sprawdzenia przy logowaniu
     def get_user_with_hash(self, username: str) -> Optional[tuple[UserInfo, str]]:
         for u in self.users.values():
             if u["username"].lower() == username.lower():
-                return self._to_user_info(u), u["password_hash"]
+                return self._zamien_na_user_info(u), u["password_hash"]
         return None
 
     def get_user_by_id(self, user_id: str) -> Optional[UserInfo]:
         u = self.users.get(user_id)
-        return self._to_user_info(u) if u else None
+        if u is None:
+            return None
+        return self._zamien_na_user_info(u)
 
     def list_users(self) -> list[UserInfo]:
-        ordered = sorted(self.users.values(), key=lambda x: x["created_at"])
-        return [self._to_user_info(u) for u in ordered]
+        posortowani = sorted(self.users.values(), key=lambda x: x["created_at"])
+        wynik = []
+        for u in posortowani:
+            wynik.append(self._zamien_na_user_info(u))
+        return wynik
 
     def create_user(
         self, username: str, email: str, full_name: str, role: str, department: str, password_hash: str
     ) -> UserInfo:
-        for existing in self.users.values():
-            if existing["username"].lower() == username.lower():
+        for istniejacy in self.users.values():
+            if istniejacy["username"].lower() == username.lower():
                 raise ValueError("Użytkownik o podanym loginie już istnieje.")
-        uid = str(uuid.uuid4())
-        user_dict = {
-            "id": uid,
+
+        nowe_id = str(uuid.uuid4())
+        dane = {
+            "id": nowe_id,
             "username": username,
             "email": email,
             "full_name": full_name,
@@ -178,8 +199,8 @@ class InMemoryStore:
             "password_hash": password_hash,
             "created_at": datetime.now(timezone.utc),
         }
-        self.users[uid] = user_dict
-        return self._to_user_info(user_dict)
+        self.users[nowe_id] = dane
+        return self._zamien_na_user_info(dane)
 
     def update_user(
         self,
@@ -191,8 +212,9 @@ class InMemoryStore:
         password_hash: Optional[str] = None,
     ) -> Optional[UserInfo]:
         u = self.users.get(user_id)
-        if not u:
+        if u is None:
             return None
+
         if email is not None:
             u["email"] = email
         if full_name is not None:
@@ -203,14 +225,17 @@ class InMemoryStore:
             u["department"] = department
         if password_hash is not None:
             u["password_hash"] = password_hash
-        return self._to_user_info(u)
+
+        return self._zamien_na_user_info(u)
 
     def delete_user(self, user_id: str) -> bool:
-        return self.users.pop(user_id, None) is not None
+        if user_id in self.users:
+            del self.users[user_id]
+            return True
+        return False
 
-    # --- Documents CRUD ---
-
-    def _to_doc_info(self, d: dict[str, Any]) -> DocumentInfo:
+    # pomocnicza zamiana slownika dokumentu na model DocumentInfo
+    def _zamien_na_doc_info(self, d: dict[str, Any]) -> DocumentInfo:
         return DocumentInfo(
             id=d["id"],
             title=d["title"],
@@ -224,6 +249,7 @@ class InMemoryStore:
             updated_at=d["updated_at"],
         )
 
+    # zapisujemy nowy dokument oraz wszystkie jego fragmenty z wektorami
     def create_document(
         self,
         title: str,
@@ -234,9 +260,9 @@ class InMemoryStore:
         raw_content: str,
         chunks_with_embeddings: list[tuple[str, list[float]]],
     ) -> DocumentInfo:
-        now = datetime.now(timezone.utc)
+        teraz = datetime.now(timezone.utc)
         doc_id = str(uuid.uuid4())
-        doc = {
+        dok = {
             "id": doc_id,
             "title": title,
             "filename": filename,
@@ -246,44 +272,60 @@ class InMemoryStore:
             "raw_content": raw_content,
             "status": "indexed",
             "chunk_count": len(chunks_with_embeddings),
-            "created_at": now,
-            "updated_at": now,
+            "created_at": teraz,
+            "updated_at": teraz,
         }
-        self.documents[doc_id] = doc
-        for idx, (content, embedding) in enumerate(chunks_with_embeddings):
+        self.documents[doc_id] = dok
+
+        indeks = 0
+        for tresc, wektor in chunks_with_embeddings:
             self.chunks.append(
                 {
                     "id": str(uuid.uuid4()),
                     "document_id": doc_id,
-                    "chunk_index": idx,
-                    "content": content,
-                    "embedding": embedding,
+                    "chunk_index": indeks,
+                    "content": tresc,
+                    "embedding": wektor,
                     "metadata": {"title": title, "author": author, "source_path": source_path},
                 }
             )
-        return self._to_doc_info(doc)
+            indeks += 1
+
+        return self._zamien_na_doc_info(dok)
 
     def list_documents(self) -> list[DocumentInfo]:
-        docs = sorted(self.documents.values(), key=lambda d: d["updated_at"], reverse=True)
-        return [self._to_doc_info(d) for d in docs]
+        posortowane = sorted(self.documents.values(), key=lambda d: d["updated_at"], reverse=True)
+        wynik = []
+        for d in posortowane:
+            wynik.append(self._zamien_na_doc_info(d))
+        return wynik
 
     def get_document(self, doc_id: str) -> Optional[DocumentDetail]:
         d = self.documents.get(doc_id)
-        if not d:
+        if d is None:
             return None
-        doc_chunks = sorted(
-            [c for c in self.chunks if c["document_id"] == doc_id],
-            key=lambda c: c["chunk_index"],
-        )
-        raw = d.get("raw_content") or "\n\n".join(c["content"] for c in doc_chunks)
-        return DocumentDetail(
-            **self._to_doc_info(d).model_dump(),
-            raw_content=raw,
-            chunks=[
+
+        powiazane_chunki = []
+        for c in self.chunks:
+            if c["document_id"] == doc_id:
+                powiazane_chunki.append(c)
+        powiazane_chunki.sort(key=lambda c: c["chunk_index"])
+
+        pelny_tekst = d.get("raw_content", "")
+        if pelny_tekst == "":
+            czesci = []
+            for c in powiazane_chunki:
+                czesci.append(c["content"])
+            pelny_tekst = "\n\n".join(czesci)
+
+        lista_chunk_info = []
+        for c in powiazane_chunki:
+            lista_chunk_info.append(
                 DocumentChunkInfo(id=c["id"], chunk_index=c["chunk_index"], content=c["content"])
-                for c in doc_chunks
-            ],
-        )
+            )
+
+        podstawowe = self._zamien_na_doc_info(d).model_dump()
+        return DocumentDetail(**podstawowe, raw_content=pelny_tekst, chunks=lista_chunk_info)
 
     def update_document(
         self,
@@ -294,24 +336,34 @@ class InMemoryStore:
         chunks_with_embeddings: Optional[list[tuple[str, list[float]]]],
     ) -> Optional[DocumentInfo]:
         d = self.documents.get(doc_id)
-        if not d:
+        if d is None:
             return None
+
         if title is not None:
             d["title"] = title
         if author is not None:
             d["author"] = author
+
         if raw_content is not None and chunks_with_embeddings is not None:
             d["raw_content"] = raw_content
             d["chunk_count"] = len(chunks_with_embeddings)
-            self.chunks = [c for c in self.chunks if c["document_id"] != doc_id]
-            for idx, (content, embedding) in enumerate(chunks_with_embeddings):
+
+            # usuwamy stare fragmenty tego dokumentu i wstawiamy nowe
+            pozostale = []
+            for c in self.chunks:
+                if c["document_id"] != doc_id:
+                    pozostale.append(c)
+            self.chunks = pozostale
+
+            indeks = 0
+            for tresc, wektor in chunks_with_embeddings:
                 self.chunks.append(
                     {
                         "id": str(uuid.uuid4()),
                         "document_id": doc_id,
-                        "chunk_index": idx,
-                        "content": content,
-                        "embedding": embedding,
+                        "chunk_index": indeks,
+                        "content": tresc,
+                        "embedding": wektor,
                         "metadata": {
                             "title": d["title"],
                             "author": d["author"],
@@ -319,47 +371,59 @@ class InMemoryStore:
                         },
                     }
                 )
+                indeks += 1
+
         d["updated_at"] = datetime.now(timezone.utc)
-        return self._to_doc_info(d)
+        return self._zamien_na_doc_info(d)
 
     def delete_document(self, doc_id: str) -> bool:
         if doc_id not in self.documents:
             return False
+
         del self.documents[doc_id]
-        self.chunks = [c for c in self.chunks if c["document_id"] != doc_id]
+        pozostale = []
+        for c in self.chunks:
+            if c["document_id"] != doc_id:
+                pozostale.append(c)
+        self.chunks = pozostale
         return True
 
+    # wyszukiwanie najbardziej podobnych fragmentow do wektora pytania
     def search_chunks(self, query_embedding: list[float], top_k: int) -> list[SourceChunk]:
-        scored: list[tuple[float, dict[str, Any]]] = []
+        ocenione = []
         for ch in self.chunks:
-            sim = _cosine_similarity(query_embedding, ch["embedding"])
-            scored.append((sim, ch))
-        scored.sort(key=lambda item: item[0], reverse=True)
+            podobienstwo = _podobienstwo_cosinusowe(query_embedding, ch["embedding"])
+            ocenione.append((podobienstwo, ch))
 
-        results: list[SourceChunk] = []
-        for sim, ch in scored[:top_k]:
-            doc = self.documents.get(ch["document_id"], {})
-            results.append(
+        ocenione.sort(key=lambda para: para[0], reverse=True)
+
+        wyniki = []
+        for podobienstwo, ch in ocenione[:top_k]:
+            dok = self.documents.get(ch["document_id"], {})
+            wyniki.append(
                 SourceChunk(
                     chunk_id=ch["id"],
                     document_id=ch["document_id"],
-                    document_title=doc.get("title", "Unknown"),
-                    source_path=doc.get("source_path", ""),
-                    author=doc.get("author", "System"),
-                    similarity=round(float(sim), 4),
+                    document_title=dok.get("title", "Nieznany dokument"),
+                    source_path=dok.get("source_path", ""),
+                    author=dok.get("author", "System"),
+                    similarity=round(float(podobienstwo), 4),
                     content=ch["content"],
                 )
             )
-        return results
+        return wyniki
 
-    # --- Chat & Sessions ---
-
+    # obsluga sesji i historii wiadomosci czatu
     def ensure_session(self, session_id: str) -> None:
-        now = datetime.now(timezone.utc)
+        teraz = datetime.now(timezone.utc)
         if session_id not in self.sessions:
-            self.sessions[session_id] = {"session_id": session_id, "created_at": now, "last_active_at": now}
+            self.sessions[session_id] = {
+                "session_id": session_id,
+                "created_at": teraz,
+                "last_active_at": teraz,
+            }
         else:
-            self.sessions[session_id]["last_active_at"] = now
+            self.sessions[session_id]["last_active_at"] = teraz
 
     def add_message(self, session_id: str, role: str, content: str, sources: list[dict[str, Any]]) -> None:
         self.ensure_session(session_id)
@@ -375,11 +439,21 @@ class InMemoryStore:
         )
 
     def get_session_messages(self, session_id: str) -> list[ChatMessageInfo]:
-        msgs = [m for m in self.messages if m["session_id"] == session_id]
-        return [ChatMessageInfo(**{k: m[k] for k in ("id", "role", "content", "sources", "created_at")}) for m in msgs]
+        wynik = []
+        for m in self.messages:
+            if m["session_id"] == session_id:
+                wynik.append(
+                    ChatMessageInfo(
+                        id=m["id"],
+                        role=m["role"],
+                        content=m["content"],
+                        sources=m["sources"],
+                        created_at=m["created_at"],
+                    )
+                )
+        return wynik
 
-    # --- Logs CRUD ---
-
+    # operacje na logach zapytan
     def log_query(
         self,
         session_id: str,
@@ -403,20 +477,29 @@ class InMemoryStore:
         )
 
     def list_query_logs(self, limit: int = 50) -> list[QueryLogInfo]:
-        return [QueryLogInfo(**l) for l in reversed(self.query_logs[-limit:])]
+        ostatnie = list(reversed(self.query_logs[-limit:]))
+        wynik = []
+        for wpis in ostatnie:
+            wynik.append(QueryLogInfo(**wpis))
+        return wynik
 
     def delete_query_log(self, log_id: str) -> bool:
-        before = len(self.query_logs)
-        self.query_logs = [l for l in self.query_logs if l["id"] != log_id]
-        return len(self.query_logs) < before
+        nowa_lista = []
+        usunieto = False
+        for wpis in self.query_logs:
+            if wpis["id"] == log_id:
+                usunieto = True
+            else:
+                nowa_lista.append(wpis)
+        self.query_logs = nowa_lista
+        return usunieto
 
     def clear_query_logs(self) -> int:
-        cnt = len(self.query_logs)
-        self.query_logs.clear()
-        return cnt
+        ile = len(self.query_logs)
+        self.query_logs = []
+        return ile
 
-    # --- Tickets CRUD ---
-
+    # operacje CRUD na zgloszeniach wsparcia
     def create_ticket(
         self,
         session_id: Optional[str],
@@ -426,7 +509,7 @@ class InMemoryStore:
         priority: str = "medium",
         created_by: str = "pracownik",
     ) -> TicketInfo:
-        ticket = {
+        zgloszenie = {
             "id": str(uuid.uuid4()),
             "session_id": session_id,
             "title": title,
@@ -437,11 +520,14 @@ class InMemoryStore:
             "created_by": created_by,
             "created_at": datetime.now(timezone.utc),
         }
-        self.tickets.append(ticket)
-        return TicketInfo(**ticket)
+        self.tickets.append(zgloszenie)
+        return TicketInfo(**zgloszenie)
 
     def list_tickets(self) -> list[TicketInfo]:
-        return [TicketInfo(**t) for t in reversed(self.tickets)]
+        wynik = []
+        for t in reversed(self.tickets):
+            wynik.append(TicketInfo(**t))
+        return wynik
 
     def get_ticket(self, ticket_id: str) -> Optional[TicketInfo]:
         for t in self.tickets:
@@ -474,6 +560,12 @@ class InMemoryStore:
         return None
 
     def delete_ticket(self, ticket_id: str) -> bool:
-        before = len(self.tickets)
-        self.tickets = [t for t in self.tickets if t["id"] != ticket_id]
-        return len(self.tickets) < before
+        nowa_lista = []
+        usunieto = False
+        for t in self.tickets:
+            if t["id"] == ticket_id:
+                usunieto = True
+            else:
+                nowa_lista.append(t)
+        self.tickets = nowa_lista
+        return usunieto

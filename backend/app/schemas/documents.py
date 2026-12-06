@@ -1,8 +1,9 @@
 from datetime import datetime
 from typing import Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 
+# skrocone informacje o dokumencie wyswietlane w tabeli
 class DocumentInfo(BaseModel):
     id: str
     title: str
@@ -16,30 +17,35 @@ class DocumentInfo(BaseModel):
     updated_at: datetime
 
 
+# pojedynczy kawalek (chunk) dokumentu
 class DocumentChunkInfo(BaseModel):
     id: str
     chunk_index: int
     content: str
 
 
+# pelne dane dokumentu razem z calym tekstem i lista jego fragmentow
 class DocumentDetail(DocumentInfo):
     raw_content: str = ""
     chunks: list[DocumentChunkInfo] = []
 
 
+# dane wysylane przy tworzeniu dokumentu tekstowego w edytorze
 class DocumentTextCreate(BaseModel):
-    title: str = Field(..., min_length=2, max_length=255)
-    author: str = Field(default="Administrator IT", min_length=2, max_length=120)
-    filename: Optional[str] = Field(default=None, max_length=255)
-    content: str = Field(..., min_length=5, max_length=200000)
+    title: str
+    author: str = "Administrator IT"
+    filename: Optional[str] = None
+    content: str
 
 
+# dane wysylane przy edycji istniejacego dokumentu
 class DocumentUpdate(BaseModel):
-    title: Optional[str] = Field(default=None, min_length=2, max_length=255)
-    author: Optional[str] = Field(default=None, min_length=2, max_length=120)
-    content: Optional[str] = Field(default=None, min_length=5, max_length=200000)
+    title: Optional[str] = None
+    author: Optional[str] = None
+    content: Optional[str] = None
 
 
+# odpowiedz po dodaniu nowego dokumentu do bazy
 class DocumentUploadResponse(BaseModel):
     document: DocumentInfo
     message: str

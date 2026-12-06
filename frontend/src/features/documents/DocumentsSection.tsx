@@ -10,6 +10,7 @@ interface DocumentsSectionProps {
   onRefresh: () => Promise<void>
 }
 
+// sekcja bazy wiedzy: wgrywanie plikow, wyszukiwarka oraz tabela dokumentow z operacjami CRUD
 export function DocumentsSection({ token, user, documents, onRefresh }: DocumentsSectionProps) {
   const [docSearch, setDocSearch] = useState('')
   const [uploadFile, setUploadFile] = useState<File | null>(null)
@@ -25,22 +26,29 @@ export function DocumentsSection({ token, user, documents, onRefresh }: Document
   const [formAuthor, setFormAuthor] = useState('')
   const [formContent, setFormContent] = useState('')
 
+  // przeslanie pliku (.md, .txt, .pdf) do zindeksowania na serwerze
   const handleUploadSubmit = async (e: FormEvent) => {
     e.preventDefault()
     if (!uploadFile || uploading) return
+
     setUploading(true)
     setDocNotice('')
+
     try {
       const form = new FormData()
       form.append('file', uploadFile)
-      if (uploadTitle.trim()) form.append('title', uploadTitle.trim())
-      form.append('author', uploadAuthor.trim() || user.username || 'Admin')
+      if (uploadTitle.trim() !== '') {
+        form.append('title', uploadTitle.trim())
+      }
+      form.append('author', uploadAuthor.trim() || user.username)
+
       const res = await fetch(`${API_BASE}/documents`, {
         method: 'POST',
         headers: buildAuthHeaders(token),
         body: form,
       })
       const data = await res.json()
+
       if (!res.ok) {
         setDocNotice(data.detail || 'Błąd podczas indeksowania dokumentu.')
       } else {
@@ -56,26 +64,32 @@ export function DocumentsSection({ token, user, documents, onRefresh }: Document
     }
   }
 
+  // pobranie pelnej tresci dokumentu do okna podgladu
   const openViewDoc = async (docId: string) => {
     const res = await fetch(`${API_BASE}/documents/${docId}`, {
       headers: buildAuthHeaders(token),
     })
-    if (res.ok) setViewingDoc(await res.json())
+    if (res.ok) {
+      const dane = await res.json()
+      setViewingDoc(dane)
+    }
   }
 
   const openCreateModal = () => {
     setModalMode('create')
     setEditingDocId(null)
     setFormTitle('')
-    setFormAuthor(user.username || 'Admin')
+    setFormAuthor(user.username)
     setFormContent('')
   }
 
+  // wczytanie danych dokumentu do formularza edycji
   const openEditModal = async (docId: string) => {
     const res = await fetch(`${API_BASE}/documents/${docId}`, {
       headers: buildAuthHeaders(token),
     })
     if (!res.ok) return
+
     const detail: DocumentDetail = await res.json()
     setModalMode('edit')
     setEditingDocId(detail.id)
@@ -84,8 +98,10 @@ export function DocumentsSection({ token, user, documents, onRefresh }: Document
     setFormContent(detail.raw_content)
   }
 
+  // zapis nowego lub edytowanego dokumentu
   const handleSaveModal = async (e: FormEvent) => {
     e.preventDefault()
+
     if (modalMode === 'create') {
       const res = await fetch(`${API_BASE}/documents/text`, {
         method: 'POST',
@@ -125,8 +141,11 @@ export function DocumentsSection({ token, user, documents, onRefresh }: Document
     }
   }
 
+  // usuniecie wybranego dokumentu
   const handleDeleteDoc = async (doc: DocumentInfo) => {
-    if (!window.confirm(`Usunąć dokument "${doc.title}"?`)) return
+    const potwierdzenie = window.confirm(`Usunąć dokument "${doc.title}"?`)
+    if (!potwierdzenie) return
+
     const res = await fetch(`${API_BASE}/documents/${doc.id}`, {
       method: 'DELETE',
       headers: buildAuthHeaders(token),
@@ -137,12 +156,18 @@ export function DocumentsSection({ token, user, documents, onRefresh }: Document
     }
   }
 
-  const filteredDocs = documents.filter(
-    (d) =>
-      d.title.toLowerCase().includes(docSearch.toLowerCase()) ||
-      d.filename.toLowerCase().includes(docSearch.toLowerCase()) ||
-      d.author.toLowerCase().includes(docSearch.toLowerCase()),
-  )
+  // proste filtrowanie listy dokumentow po wpisanym tekscie
+  const szukanaFraza = docSearch.toLowerCase()
+  const filteredDocs: DocumentInfo[] = []
+  for (const d of documents) {
+    if (
+      d.title.toLowerCase().includes(szukanaFraza) ||
+      d.filename.toLowerCase().includes(szukanaFraza) ||
+      d.author.toLowerCase().includes(szukanaFraza)
+    ) {
+      filteredDocs.push(d)
+    }
+  }
 
   return (
     <div className="content">
@@ -178,7 +203,7 @@ export function DocumentsSection({ token, user, documents, onRefresh }: Document
             <button className="btn" type="submit" disabled={!uploadFile || uploading}>
               {uploading ? 'Przesyłanie...' : 'Wgraj plik'}
             </button>
-            {docNotice && <div className="msg-info">{docNotice}</div>}
+            {docNotice !== '' && <div className="msg-info">{docNotice}</div>}
           </form>
         </div>
       )}

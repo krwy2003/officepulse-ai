@@ -18,10 +18,12 @@ import {
   UserInfo,
 } from './types'
 
+// glowny komponent aplikacji spinajacy logowanie, motyw oraz poszczegolne widoki
 export default function App() {
+  // motyw ciemny albo jasny zapisywany w pamieci przegladarki
   const [theme, setTheme] = useState<Theme>(() => {
-    const saved = localStorage.getItem('op_theme')
-    return saved === 'light' ? 'light' : 'dark'
+    const zapisany = localStorage.getItem('op_theme')
+    return zapisany === 'light' ? 'light' : 'dark'
   })
 
   useEffect(() => {
@@ -29,17 +31,21 @@ export default function App() {
     localStorage.setItem('op_theme', theme)
   }, [theme])
 
-  const toggleTheme = () => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))
+  const toggleTheme = () => {
+    setTheme(theme === 'dark' ? 'light' : 'dark')
+  }
 
+  // dane zalogowanego uzytkownika i token sesji
   const [token, setToken] = useState<string | null>(() => localStorage.getItem('op_token'))
   const [user, setUser] = useState<UserInfo | null>(() => {
-    const raw = localStorage.getItem('op_user')
-    return raw ? (JSON.parse(raw) as UserInfo) : null
+    const zapisanyUser = localStorage.getItem('op_user')
+    return zapisanyUser ? (JSON.parse(zapisanyUser) as UserInfo) : null
   })
   const [authChecking, setAuthChecking] = useState<boolean>(() => Boolean(localStorage.getItem('op_token')))
 
+  // aktywna zakladka i historia biezacej rozmowy na czacie
   const [tab, setTab] = useState<Tab>('chat')
-  const [sessionId] = useState(() => `sess-${Math.random().toString(36).slice(2, 10)}`)
+  const [sessionId] = useState(() => 'sess-' + Math.random().toString(36).slice(2, 10))
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       id: 'welcome',
@@ -50,6 +56,7 @@ export default function App() {
   ])
   const [suggestedPrompts, setSuggestedPrompts] = useState<string[]>([])
 
+  // listy danych pobierane z backendu
   const [documents, setDocuments] = useState<DocumentInfo[]>([])
   const [tickets, setTickets] = useState<TicketInfo[]>([])
   const [usersList, setUsersList] = useState<UserInfo[]>([])
@@ -63,51 +70,54 @@ export default function App() {
     setAuthChecking(false)
   }
 
-  const handleAuthenticated = (newToken: string, loggedUser: UserInfo) => {
-    localStorage.setItem('op_token', newToken)
-    localStorage.setItem('op_user', JSON.stringify(loggedUser))
-    setToken(newToken)
-    setUser(loggedUser)
+  const handleAuthenticated = (nowyToken: string, zalogowanyUser: UserInfo) => {
+    localStorage.setItem('op_token', nowyToken)
+    localStorage.setItem('op_user', JSON.stringify(zalogowanyUser))
+    setToken(nowyToken)
+    setUser(zalogowanyUser)
     setTab('chat')
   }
 
+  const handleAddChatMessage = (nowaWiadomosc: ChatMessage) => {
+    setMessages((poprzednie) => [...poprzednie, nowaWiadomosc])
+  }
+
+  // przy starcie sprawdzamy czy zapisany w przegladarce token jest nadal wazny
   useEffect(() => {
     if (!token) {
       setAuthChecking(false)
       return
     }
-    let cancelled = false
-    ;(async () => {
+
+    async function sprawdzSesje() {
       try {
         const res = await fetch(`${API_BASE}/auth/me`, {
           headers: buildAuthHeaders(token),
         })
         if (!res.ok) {
-          if (!cancelled) logout()
+          logout()
           return
         }
-        const verified: UserInfo = await res.json()
-        if (!cancelled) {
-          setUser(verified)
-          localStorage.setItem('op_user', JSON.stringify(verified))
-          setAuthChecking(false)
-        }
+        const daneUsera: UserInfo = await res.json()
+        setUser(daneUsera)
+        localStorage.setItem('op_user', JSON.stringify(daneUsera))
+        setAuthChecking(false)
       } catch {
-        if (!cancelled) setAuthChecking(false)
+        setAuthChecking(false)
       }
-    })()
-    return () => {
-      cancelled = true
     }
+
+    void sprawdzSesje()
   }, [token])
 
+  // funkcje pobierajace dane do poszczeglnych zakladek z API
   const fetchDocuments = async () => {
     if (!token) return
     try {
       const res = await fetch(`${API_BASE}/documents`, { headers: buildAuthHeaders(token) })
       if (res.ok) setDocuments(await res.json())
     } catch {
-      // ignore
+      // ignorujemy blad sieci przy odswiezaniu w tle
     }
   }
 
@@ -117,7 +127,7 @@ export default function App() {
       const res = await fetch(`${API_BASE}/tickets`, { headers: buildAuthHeaders(token) })
       if (res.ok) setTickets(await res.json())
     } catch {
-      // ignore
+      // ignorujemy blad sieci
     }
   }
 
@@ -127,7 +137,7 @@ export default function App() {
       const res = await fetch(`${API_BASE}/users`, { headers: buildAuthHeaders(token) })
       if (res.ok) setUsersList(await res.json())
     } catch {
-      // ignore
+      // ignorujemy blad sieci
     }
   }
 
@@ -137,7 +147,7 @@ export default function App() {
       const res = await fetch(`${API_BASE}/logs`, { headers: buildAuthHeaders(token) })
       if (res.ok) setLogs(await res.json())
     } catch {
-      // ignore
+      // ignorujemy blad sieci
     }
   }
 
@@ -152,15 +162,21 @@ export default function App() {
         return
       }
     } catch {
-      // fallback below
+      // jesli nie uda sie pobrac z backendu to losujemy lokalnie nizej
     }
-    const localPool: string[] = [
-      ...documents.map((d) => `Jakie informacje zawiera dokument „${d.title}”?`),
-      ...tickets.map((t) => `Czy w bazie wiedzy opisano temat zgłoszenia: „${t.title}”?`),
-    ]
-    setSuggestedPrompts([...localPool].sort(() => Math.random() - 0.5).slice(0, 4))
+
+    const pula: string[] = []
+    for (const d of documents) {
+      pula.push(`Jakie informacje zawiera dokument „${d.title}”?`)
+    }
+    for (const t of tickets) {
+      pula.push(`Czy w bazie wiedzy opisano temat zgłoszenia: „${t.title}”?`)
+    }
+    pula.sort(() => Math.random() - 0.5)
+    setSuggestedPrompts(pula.slice(0, 4))
   }
 
+  // pobieramy podstawowe dane zaraz po zalogowaniu
   useEffect(() => {
     if (token && user) {
       void fetchDocuments()
@@ -173,19 +189,20 @@ export default function App() {
     }
   }, [token, user?.role])
 
+  // gdy zmieni sie liczba dokumentow albo zgloszen odswiezamy proponowane pytania
   useEffect(() => {
     if (token && (documents.length > 0 || tickets.length > 0)) {
       void fetchSuggestions()
     }
   }, [documents.length, tickets.length])
 
-  const handleSelectTab = (nextTab: Tab) => {
-    setTab(nextTab)
-    if (nextTab === 'chat') void fetchSuggestions()
-    if (nextTab === 'documents') void fetchDocuments()
-    if (nextTab === 'tickets') void fetchTickets()
-    if (nextTab === 'users') void fetchUsers()
-    if (nextTab === 'logs') void fetchLogs()
+  const handleSelectTab = (wybranaZakladka: Tab) => {
+    setTab(wybranaZakladka)
+    if (wybranaZakladka === 'chat') void fetchSuggestions()
+    if (wybranaZakladka === 'documents') void fetchDocuments()
+    if (wybranaZakladka === 'tickets') void fetchTickets()
+    if (wybranaZakladka === 'users') void fetchUsers()
+    if (wybranaZakladka === 'logs') void fetchLogs()
   }
 
   if (authChecking) {
@@ -196,6 +213,7 @@ export default function App() {
     )
   }
 
+  // jesli nikt nie jest zalogowany pokazujemy formularz logowania i rejestracji
   if (!token || !user) {
     return (
       <AuthScreen
@@ -230,7 +248,7 @@ export default function App() {
             user={user}
             sessionId={sessionId}
             messages={messages}
-            setMessages={setMessages}
+            onAddMessage={handleAddChatMessage}
             suggestedPrompts={suggestedPrompts}
             onRefreshSuggestions={() => void fetchSuggestions()}
             onTicketCreated={async () => {

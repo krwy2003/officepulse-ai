@@ -1,103 +1,134 @@
 import httpx
+
 from app.config import settings
-from app.schemas import SourceChunk, SupportSuggestion
+from app.schemas.chat import SourceChunk, SupportSuggestion
 
-
-SYSTEM_PROMPT = (
-    "Jesteś OfficePulse AI — lokalnym asystentem wiedzy dla firmy IT/Tech. "
-    "Odpowiadaj wyłącznie na podstawie dostarczonych fragmentów dokumentacji firmowej. "
-    "Jeśli w kontekście brakuje informacji potrzebnych do odpowiedzi, napisz to wprost i nie zmyślaj. "
-    "Odpowiadaj zwięźle, konkretnie i po polsku, podając kroki lub listy tam, gdzie to pomocne."
+# instrukcja systemowa wysylana do modelu jezykowego
+INSTRUKCJA_SYSTEMOWA = (
+    "Jesteś OfficePulse AI - lokalnym asystentem wiedzy w firmie IT. "
+    "Odpowiadaj wyłącznie na podstawie podanych niżej fragmentów dokumentacji. "
+    "Jeśli w tekście nie ma odpowiedzi, napisz o tym wprost. "
+    "Pisz krótko, konkretnie i po polsku."
 )
 
 
+# dobieramy odpowiedni dzial wsparcia na podstawie slow kluczowych z pytania (przypadek uzycia nr 4)
 def infer_support_team(query: str) -> SupportSuggestion:
-    """Recommend the right support team when knowledge is missing (Use Case 4)."""
-    q = query.lower()
-    if any(k in q for k in ("k8s", "kubernetes", "docker", "ci/cd", "pipeline", "deploy", "mikrousług")):
-        team = "Zespół DevOps / Platform"
-    elif any(k in q for k in ("urlop", "umowa", "onboarding", "benefity", "kadry", "hr", "wynagrodz")):
-        team = "Dział HR / People Ops"
-    elif any(k in q for k in ("vpn", "hasło", "konto", "laptop", "dostęp", "uprawnienia", "jira", "slack")):
-        team = "IT Helpdesk / SysAdmin"
-    else:
-        team = "IT Helpdesk"
+    pytanie = query.lower()
+
+    slowa_devops = ["k8s", "kubernetes", "docker", "ci/cd", "pipeline", "deploy", "mikrousług"]
+    slowa_hr = ["urlop", "umowa", "onboarding", "benefity", "kadry", "hr", "wynagrodz"]
+    slowa_helpdesk = ["vpn", "hasło", "konto", "laptop", "dostęp", "uprawnienia", "jira", "slack"]
+
+    wybrany_zespol = "IT Helpdesk"
+
+    for slowo in slowa_devops:
+        if slowo in pytanie:
+            wybrany_zespol = "Zespół DevOps / Platform"
+            break
+
+    if wybrany_zespol == "IT Helpdesk":
+        for slowo in slowa_hr:
+            if slowo in pytanie:
+                wybrany_zespol = "Dział HR / People Ops"
+                break
+
+    if wybrany_zespol == "IT Helpdesk":
+        for slowo in slowa_helpdesk:
+            if slowo in pytanie:
+                wybrany_zespol = "IT Helpdesk / SysAdmin"
+                break
+
+    opis = (
+        "Nie znaleziono odpowiedzi w bazie wiedzy. "
+        f"Skontaktuj się z działem: {wybrany_zespol} lub utwórz zgłoszenie."
+    )
 
     return SupportSuggestion(
-        recommended_team=team,
-        reason=(
-            "Nie znaleziono wystarczających informacji w bazie wiedzy OfficePulse AI. "
-            f"Zalecamy kontakt z zespołem: {team} lub utworzenie zgłoszenia (ticketu)."
-        ),
+        recommended_team=wybrany_zespol,
+        reason=opis,
         can_create_ticket=True,
     )
 
 
+# sklejamy znalezione fragmenty dokumentow i pytanie uzytkownika w jeden tekst dla modelu LLM
 def build_rag_prompt(query: str, chunks: list[SourceChunk]) -> str:
-    context_blocks = []
-    for i, c in enumerate(chunks, start=1):
-        context_blocks.append(
-            f"[{i}] Dokument: {c.document_title} (autor: {c.author}, źródło: {c.source_path})\n{c.content}"
-        )
-    context = "\n\n---\n\n".join(context_blocks)
-    return (
-        f"Kontekst z bazy wiedzy:\n{context}\n\n"
-        f"Pytanie pracownika: {query}\n\n"
-        "Udziel odpowiedzi na podstawie powyższego kontekstu:"
+    fragmenty_tekst = []
+    numer = 1
+    for c in chunks:
+        opis_fragmentu = f"[{numer}] Dokument: {c.document_title} (źródło: {c.source_path})\n{c.content}"
+        fragmenty_tekst.append(opis_fragmentu)
+        numer += 1
+
+    polaczony_kontekst = "\n\n---\n\n".join(fragmenty_tekst)
+    prompt = (
+        f"Fragmenty dokumentacji firmowej:\n{polaczony_kontekst}\n\n"
+        f"Pytanie użytkownika: {query}\n\n"
+        "Odpowiedz na pytanie korzystając z powyższych fragmentów:"
     )
+    return prompt
 
 
+# wysylamy prompt do lokalnego modelu Ollama, a jesli nie dziala to zwracamy same fragmenty z bazy
 async def generate_answer(query: str, chunks: list[SourceChunk]) -> tuple[str, str]:
-    """Call local Ollama LLM with RAG context; fall back to structured synthesis if Ollama is offline."""
     prompt = build_rag_prompt(query, chunks)
 
     if settings.ollama_base_url and settings.ollama_base_url.lower() != "disabled":
         try:
-            timeout = httpx.Timeout(90.0, connect=1.5)
-            async with httpx.AsyncClient(timeout=timeout) as client:
-                resp = await client.post(
+            limit_czasu = httpx.Timeout(90.0, connect=1.5)
+            async with httpx.AsyncClient(timeout=limit_czasu) as client:
+                odpowiedz = await client.post(
                     f"{settings.ollama_base_url}/api/chat",
                     json={
                         "model": settings.ollama_chat_model,
                         "messages": [
-                            {"role": "system", "content": SYSTEM_PROMPT},
+                            {"role": "system", "content": INSTRUKCJA_SYSTEMOWA},
                             {"role": "user", "content": prompt},
                         ],
                         "stream": False,
                     },
                 )
-                if resp.status_code == 200:
-                    data = resp.json()
-                    content = (data.get("message") or {}).get("content", "").strip()
-                    if content:
-                        return content, "ollama"
+                if odpowiedz.status_code == 200:
+                    dane = odpowiedz.json()
+                    wiadomosc = dane.get("message", {})
+                    tresc = wiadomosc.get("content", "").strip()
+                    if tresc != "":
+                        return tresc, "ollama"
         except Exception:
             pass
 
-    # Graceful offline fallback so the MVP remains testable without a running Ollama model
-    top = chunks[0]
-    snippets = "\n\n".join(
-        f"• **{c.document_title}** (`{c.source_path}`):\n{c.content}"
-        for c in chunks[:2]
+    # odpowiedz zapasowa gdy serwer Ollama jest wylaczony
+    pierwszy = chunks[0]
+    wypisane = []
+    for c in chunks[:2]:
+        wypisane.append(f"- {c.document_title} ({c.source_path}):\n{c.content}")
+
+    tekst_zapasowy = (
+        f"Na podstawie dokumentu „{pierwszy.document_title}”:\n\n"
+        + "\n\n".join(wypisane)
+        + "\n\n(Serwer Ollama jest niedostępny - wyświetlono dopasowane fragmenty bezpośrednio z bazy danych.)"
     )
-    fallback_text = (
-        f"Na podstawie dokumentacji firmowej (**{top.document_title}**):\n\n"
-        f"{snippets}\n\n"
-        "_Uwaga: lokalny serwer Ollama jest obecnie niedostępny — wyświetlono dopasowane fragmenty bezpośrednio z bazy wektorowej._"
-    )
-    return fallback_text, "fallback"
+    return tekst_zapasowy, "fallback"
 
 
+# sprawdzamy czy serwer Ollama odpowiada i jakie ma pobrane modele
 async def check_ollama_health() -> tuple[str, str]:
     if not settings.ollama_base_url or settings.ollama_base_url.lower() == "disabled":
-        return "offline", "Ollama wyłączone w konfiguracji (tryb fallback)"
+        return "offline", "Ollama wyłączone w konfiguracji"
+
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(2.5, connect=0.8)) as client:
-            resp = await client.get(f"{settings.ollama_base_url}/api/tags")
-            if resp.status_code == 200:
-                models = [m.get("name") for m in resp.json().get("models", [])]
-                detail = f"Dostępny (modele: {', '.join(models)})" if models else "Dostępny (brak pobranych modeli)"
-                return "ok", detail
-            return "degraded", f"HTTP {resp.status_code}"
-    except Exception as exc:
-        return "offline", f"Brak połączenia z Ollama ({type(exc).__name__})"
+        limit_czasu = httpx.Timeout(2.5, connect=0.8)
+        async with httpx.AsyncClient(timeout=limit_czasu) as client:
+            odpowiedz = await client.get(f"{settings.ollama_base_url}/api/tags")
+            if odpowiedz.status_code == 200:
+                dane = odpowiedz.json()
+                modele = []
+                for m in dane.get("models", []):
+                    if "name" in m:
+                        modele.append(m["name"])
+                if len(modele) > 0:
+                    return "ok", "Dostępny (modele: " + ", ".join(modele) + ")"
+                return "ok", "Dostępny (brak pobranych modeli)"
+            return "degraded", f"Kod HTTP {odpowiedz.status_code}"
+    except Exception:
+        return "offline", "Brak połączenia z serwerem Ollama"

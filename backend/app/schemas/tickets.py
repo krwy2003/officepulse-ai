@@ -1,28 +1,32 @@
 from datetime import datetime
 from typing import Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 
+# dane potrzebne do utworzenia zgloszenia (ticketu)
 class TicketCreate(BaseModel):
     session_id: Optional[str] = None
-    title: str = Field(..., min_length=3, max_length=255)
-    description: str = Field(..., min_length=5, max_length=4000)
-    target_team: str = Field(default="IT Helpdesk", max_length=64)
-    priority: str = Field(default="medium", pattern="^(low|medium|high)$")
+    title: str
+    description: str
+    target_team: str = "IT Helpdesk"
+    priority: str = "medium"
 
 
+# dane do edycji zgloszenia
 class TicketUpdate(BaseModel):
-    title: Optional[str] = Field(default=None, min_length=3, max_length=255)
-    description: Optional[str] = Field(default=None, min_length=5, max_length=4000)
-    target_team: Optional[str] = Field(default=None, max_length=64)
-    priority: Optional[str] = Field(default=None, pattern="^(low|medium|high)$")
-    status: Optional[str] = Field(default=None, pattern="^(open|in_progress|resolved)$")
+    title: Optional[str] = None
+    description: Optional[str] = None
+    target_team: Optional[str] = None
+    priority: Optional[str] = None
+    status: Optional[str] = None
 
 
+# szybka zmiana samego statusu zgloszenia przez administratora
 class TicketStatusUpdate(BaseModel):
-    status: str = Field(..., pattern="^(open|in_progress|resolved)$")
+    status: str
 
 
+# pelny obiekt zgloszenia zwracany z bazy
 class TicketInfo(BaseModel):
     id: str
     session_id: Optional[str] = None

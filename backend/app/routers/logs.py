@@ -8,11 +8,13 @@ from app.services.auth import require_admin
 router = APIRouter(prefix="/logs", tags=["Audit CRUD"])
 
 
+# pobranie listy logow zapytan (tylko dla administratora)
 @router.get("", response_model=list[QueryLogInfo])
 async def list_query_logs(current_user: UserInfo = Depends(require_admin)) -> list[QueryLogInfo]:
     return store.list_query_logs()
 
 
+# usuniecie pojedynczego wpisu w logach
 @router.delete("/{log_id}")
 async def delete_query_log(log_id: str, current_user: UserInfo = Depends(require_admin)) -> dict[str, str]:
     if not store.delete_query_log(log_id):
@@ -20,7 +22,8 @@ async def delete_query_log(log_id: str, current_user: UserInfo = Depends(require
     return {"message": "Wpis logu został usunięty."}
 
 
+# wyczyszczenie wszystkich logow
 @router.delete("")
 async def clear_query_logs(current_user: UserInfo = Depends(require_admin)) -> dict[str, str]:
-    cnt = store.clear_query_logs()
-    return {"message": f"Wyczyszczono logi zapytań ({cnt} wpisów)."}
+    ile = store.clear_query_logs()
+    return {"message": f"Wyczyszczono logi zapytań ({ile} wpisów)."}

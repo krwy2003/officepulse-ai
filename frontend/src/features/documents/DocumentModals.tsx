@@ -6,6 +6,7 @@ interface ViewDocumentModalProps {
   onClose: () => void
 }
 
+// okienko do podgladu pelnej tresci dokumentu i jego podzialu na fragmenty
 export function ViewDocumentModal({ doc, onClose }: ViewDocumentModalProps) {
   return (
     <div className="modal-backdrop" onClick={onClose}>
@@ -16,15 +17,18 @@ export function ViewDocumentModal({ doc, onClose }: ViewDocumentModalProps) {
             Zamknij
           </button>
         </div>
+
         <div className="msg-info">
           Plik: {doc.filename} | Autor: {doc.author} | Fragmenty: {doc.chunk_count}
         </div>
+
         <div>
           <div className="field-label">Treść:</div>
           <div className="pre-box">{doc.raw_content}</div>
         </div>
+
         <div>
-          <div className="field-label">Fragmenty ({doc.chunks.length}):</div>
+          <div className="field-label">Fragmenty w bazie wektorowej ({doc.chunks.length}):</div>
           <div className="pre-box">
             {doc.chunks.map((c) => `#${c.chunk_index + 1}: ${c.content}`).join('\n\n---\n\n')}
           </div>
@@ -46,6 +50,7 @@ interface EditDocumentModalProps {
   onClose: () => void
 }
 
+// okienko formularza do tworzenia nowego dokumentu tekstowego albo edycji istniejacego
 export function EditDocumentModal({
   mode,
   title,
@@ -66,6 +71,7 @@ export function EditDocumentModal({
             Zamknij
           </button>
         </div>
+
         <div className="form-grid">
           <div>
             <label className="field-label">Tytuł</label>
@@ -86,6 +92,7 @@ export function EditDocumentModal({
             />
           </div>
         </div>
+
         <div>
           <label className="field-label">Treść</label>
           <textarea
@@ -96,6 +103,7 @@ export function EditDocumentModal({
             required
           />
         </div>
+
         <div className="actions-row" style={{ justifyContent: 'flex-end' }}>
           <button className="btn secondary" type="button" onClick={onClose}>
             Anuluj

@@ -1,54 +1,77 @@
 import io
-import re
 from pypdf import PdfReader
 
 
+# wyciagamy zwykly tekst z przeslanego pliku (PDF albo zwykly plik tekstowy/markdown)
 def extract_text_from_file(content_bytes: bytes, filename: str) -> str:
-    """Extract plain text from Markdown, TXT, or PDF files."""
-    lower = filename.lower()
-    if lower.endswith(".pdf"):
-        reader = PdfReader(io.BytesIO(content_bytes))
-        pages = [page.extract_text() or "" for page in reader.pages]
-        return "\n\n".join(pages).strip()
+    nazwa_mala = filename.lower()
+
+    if nazwa_mala.endswith(".pdf"):
+        czytnik = PdfReader(io.BytesIO(content_bytes))
+        tekst_stron = []
+        for strona in czytnik.pages:
+            tekst = strona.extract_text()
+            if tekst:
+                tekst_stron.append(tekst)
+        return "\n\n".join(tekst_stron).strip()
+
+    # dla plikow .md oraz .txt po prostu dekodujemy bajty na utf-8
     return content_bytes.decode("utf-8", errors="replace").strip()
 
 
+# dzielimy dlugi tekst dokumentu na mniejsze kawalki (chunki) z niewielka zakladka
 def chunk_text(text: str, chunk_size: int = 550, overlap: int = 80) -> list[str]:
-    """Split text into overlapping chunks, preferring paragraph/newline boundaries."""
-    normalized = re.sub(r"\r\n", "\n", text).strip()
-    if not normalized:
+    oczyszczony = text.replace("\r\n", "\n").strip()
+    if not oczyszczony:
         return []
 
-    paragraphs = [p.strip() for p in re.split(r"\n{2,}", normalized) if p.strip()]
-    chunks: list[str] = []
-    current = ""
+    # najpierw dzielimy tekst po pustych liniach na akapity
+    surowe_akapity = oczyszczony.split("\n\n")
+    akapity = []
+    for akapit in surowe_akapity:
+        if akapit.strip():
+            akapity.append(akapit.strip())
 
-    for para in paragraphs:
-        if len(current) + len(para) + 2 <= chunk_size:
-            current = f"{current}\n\n{para}".strip() if current else para
+    fragmenty = []
+    aktualny_fragment = ""
+
+    for akapit in akapity:
+        # jesli kolejny akapit zmiesci sie w limicie znakow to doklejamy go do obecnego
+        if len(aktualny_fragment) + len(akapit) + 2 <= chunk_size:
+            if aktualny_fragment == "":
+                aktualny_fragment = akapit
+            else:
+                aktualny_fragment = aktualny_fragment + "\n\n" + akapit
         else:
-            if current:
-                chunks.append(current)
-                tail = current[-overlap:] if overlap > 0 and len(current) > overlap else ""
-            else:
-                tail = ""
+            # zapisujemy dotychczasowy fragment i zostawiamy koncowke jako overlap
+            koncowka = ""
+            if aktualny_fragment != "":
+                fragmenty.append(aktualny_fragment)
+                if overlap > 0 and len(aktualny_fragment) > overlap:
+                    koncowka = aktualny_fragment[-overlap:]
 
-            if len(para) <= chunk_size:
-                current = f"{tail}\n{para}".strip() if tail else para
+            # jesli pojedynczy akapit jest bardzo dlugi to tniemy go po slowach
+            if len(akapit) <= chunk_size:
+                if koncowka != "":
+                    aktualny_fragment = koncowka + "\n" + akapit
+                else:
+                    aktualny_fragment = akapit
             else:
-                # Split oversized paragraph by words
-                words = para.split()
-                buf = tail
-                for word in words:
-                    if len(buf) + len(word) + 1 <= chunk_size:
-                        buf = f"{buf} {word}".strip()
+                slowa = akapit.split()
+                bufor = koncowka
+                for slowo in slowa:
+                    if len(bufor) + len(slowo) + 1 <= chunk_size:
+                        bufor = (bufor + " " + slowo).strip()
                     else:
-                        if buf:
-                            chunks.append(buf)
-                        buf = f"{buf[-overlap:]} {word}".strip() if overlap > 0 else word
-                current = buf
+                        if bufor != "":
+                            fragmenty.append(bufor)
+                        if overlap > 0 and len(bufor) > overlap:
+                            bufor = (bufor[-overlap:] + " " + slowo).strip()
+                        else:
+                            bufor = slowo
+                aktualny_fragment = bufor
 
-    if current:
-        chunks.append(current)
+    if aktualny_fragment != "":
+        fragmenty.append(aktualny_fragment)
 
-    return chunks
+    return fragmenty

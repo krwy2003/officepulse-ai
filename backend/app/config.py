@@ -2,6 +2,7 @@ from pydantic import ConfigDict
 from pydantic_settings import BaseSettings
 
 
+# podstawowa konfiguracja aplikacji, wartosci mozna nadpisac przez zmienne srodowiskowe
 class Settings(BaseSettings):
     model_config = ConfigDict(env_file=".env", extra="ignore")
 
