@@ -13,10 +13,24 @@ def extract_text_from_file(content_bytes: bytes, filename: str) -> str:
             tekst = strona.extract_text()
             if tekst:
                 tekst_stron.append(tekst)
-        return "\n\n".join(tekst_stron).strip()
+        polaczony_pdf = "\n\n".join(tekst_stron)
+        # usuwamy ewentualne znaki zerowe (NUL), ktorych nie przyjmuje PostgreSQL
+        return polaczony_pdf.replace("\x00", "").strip()
 
-    # dla plikow .md oraz .txt po prostu dekodujemy bajty na utf-8
-    return content_bytes.decode("utf-8", errors="replace").strip()
+    # sprawdzamy kodowanie pliku tekstowego (obsuga UTF-16 z Windows PowerShell, UTF-8 BOM oraz CP1250)
+    if content_bytes.startswith(b"\xff\xfe") or content_bytes.startswith(b"\xfe\xff"):
+        zdekodowany = content_bytes.decode("utf-16", errors="replace")
+    elif content_bytes.startswith(b"\xef\xbb\xbf"):
+        zdekodowany = content_bytes.decode("utf-8-sig", errors="replace")
+    else:
+        try:
+            zdekodowany = content_bytes.decode("utf-8")
+        except UnicodeDecodeError:
+            zdekodowany = content_bytes.decode("cp1250", errors="replace")
+
+    # usuwamy znaki zerowe i biale znaki na koncach
+    zdekodowany = zdekodowany.replace("\x00", "")
+    return zdekodowany.strip()
 
 
 # dzielimy dlugi tekst dokumentu na mniejsze kawalki (chunki) z niewielka zakladka

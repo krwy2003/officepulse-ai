@@ -15,6 +15,66 @@ REGEX_EMAIL = r"^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$"
 REGEX_IMIE_NAZWISKO = r"^[a-zA-ZąćęłńóśźżĄĆĘŁŃÓŚŹŻ\s-]{3,80}$"
 
 
+# prosta funkcja sprawdzajaca krok po kroku poprawnosc adresu email
+def sprawdz_poprawnosc_emaila(email_tekst: str) -> str:
+    if email_tekst == "":
+        return "Pole e-mail nie może być puste."
+
+    if len(email_tekst) > 128:
+        return "Adres e-mail jest za długi (maksymalnie 128 znaków)."
+
+    if " " in email_tekst:
+        return "Adres e-mail nie może zawierać spacji."
+
+    if ".." in email_tekst:
+        return "Adres e-mail nie może zawierać dwóch kropek obok siebie."
+
+    if email_tekst.count("@") != 1:
+        return "Podaj poprawny adres e-mail (np. jan.kowalski@firma.pl)."
+
+    czesci = email_tekst.split("@")
+    czesc_lokalna = czesci[0]
+    domena = czesci[1]
+
+    if czesc_lokalna == "" or domena == "":
+        return "Podaj poprawny adres e-mail (np. jan.kowalski@firma.pl)."
+
+    if czesc_lokalna.startswith(".") or czesc_lokalna.endswith("."):
+        return "Nazwa przed znakiem @ nie może zaczynać ani kończyć się kropką."
+
+    if "." not in domena or domena.startswith(".") or domena.endswith("."):
+        return "Domena w adresie e-mail ma nieprawidłowy format."
+
+    czlony_domeny = domena.split(".")
+    for czlon in czlony_domeny:
+        if czlon == "" or czlon.startswith("-") or czlon.endswith("-"):
+            return "Domena w adresie e-mail ma nieprawidłowy format."
+
+    if not re.match(REGEX_EMAIL, email_tekst):
+        return "Podaj poprawny adres e-mail (np. jan.kowalski@firma.pl)."
+
+    return ""
+
+
+# funkcja sprawdzajaca czy imie i nazwisko ma litery i poprawny format
+def sprawdz_poprawnosc_imienia(imie_tekst: str) -> str:
+    if not re.match(REGEX_IMIE_NAZWISKO, imie_tekst):
+        return "Imię i nazwisko może zawierać tylko litery, spacje i myślnik (min. 3 znaki)."
+
+    if imie_tekst.startswith("-") or imie_tekst.endswith("-") or "--" in imie_tekst:
+        return "Imię i nazwisko ma nieprawidłowy układ myślników."
+
+    ile_liter = 0
+    for znak in imie_tekst:
+        if znak.isalpha():
+            ile_liter += 1
+
+    if ile_liter < 3:
+        return "Imię i nazwisko musi zawierać co najmniej 3 litery."
+
+    return ""
+
+
 # logowanie uzytkownika - najpierw sprawdzamy format pol regexem, a potem dane w bazie
 @router.post("/login", response_model=LoginResponse)
 async def login(payload: LoginRequest) -> LoginResponse:
@@ -45,12 +105,12 @@ async def login(payload: LoginRequest) -> LoginResponse:
     return LoginResponse(access_token=token, user=uzytkownik)
 
 
-# rejestracja nowego konta z walidacja regex kazdego pola formularza
+# rejestracja nowego konta z walidacja kazdego pola formularza i blokada duplikatow
 @router.post("/register", response_model=LoginResponse, status_code=201)
 async def register(payload: RegisterRequest) -> LoginResponse:
     login_tekst = payload.username.strip()
     imie_nazwisko = payload.full_name.strip()
-    email_tekst = payload.email.strip()
+    email_tekst = payload.email.strip().lower()
     dzial = payload.department.strip()
     rola = payload.role.strip()
     haslo_tekst = payload.password
@@ -61,20 +121,19 @@ async def register(payload: RegisterRequest) -> LoginResponse:
             detail="Login musi mieć od 2 do 32 znaków i może zawierać tylko litery, cyfry oraz znaki . _ -",
         )
 
-    if not re.match(REGEX_IMIE_NAZWISKO, imie_nazwisko):
-        raise HTTPException(
-            status_code=400,
-            detail="Imię i nazwisko może zawierać tylko litery, spacje i myślnik (min. 3 znaki).",
-        )
+    blad_imienia = sprawdz_poprawnosc_imienia(imie_nazwisko)
+    if blad_imienia != "":
+        raise HTTPException(status_code=400, detail=blad_imienia)
 
-    if not re.match(REGEX_EMAIL, email_tekst):
-        raise HTTPException(
-            status_code=400,
-            detail="Podaj poprawny adres e-mail (np. jan.kowalski@firma.pl).",
-        )
+    blad_emaila = sprawdz_poprawnosc_emaila(email_tekst)
+    if blad_emaila != "":
+        raise HTTPException(status_code=400, detail=blad_emaila)
 
     if rola not in ["employee", "admin"]:
         raise HTTPException(status_code=400, detail="Wybrano nieprawidłową grupę użytkowników.")
+
+    if len(dzial) > 64:
+        raise HTTPException(status_code=400, detail="Nazwa działu jest za długa (maksymalnie 64 znaki).")
 
     if not re.match(REGEX_HASLO_REJESTRACJA, haslo_tekst):
         raise HTTPException(

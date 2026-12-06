@@ -40,7 +40,7 @@ class PostgresStore:
                     CREATE TABLE IF NOT EXISTS users (
                         id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
                         username VARCHAR(64) UNIQUE NOT NULL,
-                        email VARCHAR(128) NOT NULL DEFAULT '',
+                        email VARCHAR(128) UNIQUE NOT NULL,
                         full_name VARCHAR(120) NOT NULL,
                         role VARCHAR(32) NOT NULL CHECK (role IN ('employee', 'admin')),
                         department VARCHAR(64) NOT NULL,
@@ -148,7 +148,7 @@ class PostgresStore:
                     "ALTER TABLE support_tickets ADD COLUMN IF NOT EXISTS priority VARCHAR(32) NOT NULL DEFAULT 'medium';"
                 )
 
-                # dodajemy domyslnych uzytkownikow jesli jeszcze ich nie ma w tabeli
+                # dodajemy domyslnych uzytkownikow jesli jeszcze nie ma ich loginu ani emaila w tabeli
                 uzytkownicy_startowi = [
                     ("pracownik", "anna.nowak@officepulse.local", "Anna Nowak", "employee", "Engineering", hash_password("demo123")),
                     ("admin", "krystian@officepulse.local", "Krystian Wychowaniec", "admin", "IT / DevOps", hash_password("admin123")),
@@ -156,13 +156,20 @@ class PostgresStore:
                 ]
                 for login, email, imie, rola, dzial, skrot_hasla in uzytkownicy_startowi:
                     cur.execute(
-                        """
-                        INSERT INTO users (username, email, full_name, role, department, password_hash)
-                        VALUES (%s, %s, %s, %s, %s, %s)
-                        ON CONFLICT (username) DO NOTHING;
-                        """,
-                        (login, email, imie, rola, dzial, skrot_hasla),
+                        "SELECT COUNT(*) AS cnt FROM users WHERE LOWER(username) = LOWER(%s) OR LOWER(email) = LOWER(%s);",
+                        (login, email),
                     )
+                    wiersz_u = cur.fetchone()
+                    ile_u = wiersz_u["cnt"] if wiersz_u else 0
+                    if ile_u == 0:
+                        cur.execute(
+                            """
+                            INSERT INTO users (username, email, full_name, role, department, password_hash)
+                            VALUES (%s, %s, %s, %s, %s, %s)
+                            ON CONFLICT DO NOTHING;
+                            """,
+                            (login, email.lower(), imie, rola, dzial, skrot_hasla),
+                        )
 
                 # dodajemy startowe zgloszenia jesli tabela jest pusta
                 cur.execute("SELECT COUNT(*) AS cnt FROM support_tickets;")
@@ -223,6 +230,17 @@ class PostgresStore:
                         """
                     )
             conn.commit()
+
+        # probujemy zalozyc indeks unikalnosci na email bez wzgledu na wielkosc liter
+        try:
+            with psycopg.connect(self.dsn) as conn_idx:
+                with conn_idx.cursor() as cur_idx:
+                    cur_idx.execute(
+                        "CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_lower ON users (LOWER(email)) WHERE email <> '';"
+                    )
+                conn_idx.commit()
+        except Exception:
+            pass
 
     def check_health(self) -> tuple[str, str]:
         try:
@@ -288,21 +306,46 @@ class PostgresStore:
     def create_user(
         self, username: str, email: str, full_name: str, role: str, department: str, password_hash: str
     ) -> UserInfo:
+        czysty_login = username.strip()
+        czysty_email = email.strip().lower()
+        czyste_imie = full_name.strip()
+        czysty_dzial = department.strip()
+
         try:
             with self._polacz() as conn:
                 with conn.cursor() as cur:
+                    # sprawdzamy czy uzytkownik o takim loginie juz istnieje
+                    cur.execute(
+                        "SELECT id FROM users WHERE LOWER(username) = LOWER(%s);",
+                        (czysty_login,),
+                    )
+                    if cur.fetchone() is not None:
+                        raise ValueError("Użytkownik o podanym loginie już istnieje.")
+
+                    # sprawdzamy czy podany adres email nie jest juz uzywany przez inne konto
+                    if czysty_email != "":
+                        cur.execute(
+                            "SELECT id FROM users WHERE LOWER(email) = LOWER(%s);",
+                            (czysty_email,),
+                        )
+                        if cur.fetchone() is not None:
+                            raise ValueError("Użytkownik o podanym adresie e-mail już istnieje.")
+
                     cur.execute(
                         """
                         INSERT INTO users (username, email, full_name, role, department, password_hash)
                         VALUES (%s, %s, %s, %s, %s, %s)
                         RETURNING id::text, username, email, full_name, role, department, created_at;
                         """,
-                        (username, email, full_name, role, department, password_hash),
+                        (czysty_login, czysty_email, czyste_imie, role, czysty_dzial, password_hash),
                     )
                     wiersz = cur.fetchone()
                 conn.commit()
             return UserInfo(**wiersz)
         except psycopg.errors.UniqueViolation as exc:
+            tekst_bledu = str(exc).lower()
+            if "email" in tekst_bledu:
+                raise ValueError("Użytkownik o podanym adresie e-mail już istnieje.") from exc
             raise ValueError("Użytkownik o podanym loginie już istnieje.") from exc
 
     def update_user(
@@ -315,34 +358,49 @@ class PostgresStore:
         password_hash: Optional[str] = None,
     ) -> Optional[UserInfo]:
         # najpierw pobieramy obecne dane uzytkownika a potem podmieniamy tylko przeslane pola
-        with self._polacz() as conn:
-            with conn.cursor() as cur:
-                cur.execute(
-                    "SELECT email, full_name, role, department, password_hash FROM users WHERE id = %s::uuid;",
-                    (user_id,),
-                )
-                obecny = cur.fetchone()
-                if obecny is None:
-                    return None
+        try:
+            with self._polacz() as conn:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        "SELECT email, full_name, role, department, password_hash FROM users WHERE id = %s::uuid;",
+                        (user_id,),
+                    )
+                    obecny = cur.fetchone()
+                    if obecny is None:
+                        return None
 
-                nowy_email = email if email is not None else obecny["email"]
-                nowe_imie = full_name if full_name is not None else obecny["full_name"]
-                nowa_rola = role if role is not None else obecny["role"]
-                nowy_dzial = department if department is not None else obecny["department"]
-                nowe_haslo = password_hash if password_hash is not None else obecny["password_hash"]
+                    if email is not None:
+                        nowy_email = email.strip().lower()
+                        # sprawdzamy czy inny uzytkownik (o innym id) nie ma juz takiego emaila
+                        if nowy_email != "":
+                            cur.execute(
+                                "SELECT id FROM users WHERE LOWER(email) = LOWER(%s) AND id <> %s::uuid;",
+                                (nowy_email, user_id),
+                            )
+                            if cur.fetchone() is not None:
+                                raise ValueError("Użytkownik o podanym adresie e-mail już istnieje.")
+                    else:
+                        nowy_email = obecny["email"]
 
-                cur.execute(
-                    """
-                    UPDATE users
-                    SET email = %s, full_name = %s, role = %s, department = %s, password_hash = %s
-                    WHERE id = %s::uuid
-                    RETURNING id::text, username, email, full_name, role, department, created_at;
-                    """,
-                    (nowy_email, nowe_imie, nowa_rola, nowy_dzial, nowe_haslo, user_id),
-                )
-                wiersz = cur.fetchone()
-            conn.commit()
-        return UserInfo(**wiersz)
+                    nowe_imie = full_name.strip() if full_name is not None else obecny["full_name"]
+                    nowa_rola = role if role is not None else obecny["role"]
+                    nowy_dzial = department.strip() if department is not None else obecny["department"]
+                    nowe_haslo = password_hash if password_hash is not None else obecny["password_hash"]
+
+                    cur.execute(
+                        """
+                        UPDATE users
+                        SET email = %s, full_name = %s, role = %s, department = %s, password_hash = %s
+                        WHERE id = %s::uuid
+                        RETURNING id::text, username, email, full_name, role, department, created_at;
+                        """,
+                        (nowy_email, nowe_imie, nowa_rola, nowy_dzial, nowe_haslo, user_id),
+                    )
+                    wiersz = cur.fetchone()
+                conn.commit()
+            return UserInfo(**wiersz)
+        except psycopg.errors.UniqueViolation as exc:
+            raise ValueError("Użytkownik o podanym adresie e-mail już istnieje.") from exc
 
     def delete_user(self, user_id: str) -> bool:
         with self._polacz() as conn:

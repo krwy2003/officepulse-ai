@@ -10,6 +10,7 @@ interface ChatSectionProps {
   onAddMessage: (msg: ChatMessage) => void
   suggestedPrompts: string[]
   onRefreshSuggestions: () => void
+  onAfterChat: () => void
   onTicketCreated: () => void
   onUnauthorized: () => void
 }
@@ -23,6 +24,7 @@ export function ChatSection({
   onAddMessage,
   suggestedPrompts,
   onRefreshSuggestions,
+  onAfterChat,
   onTicketCreated,
   onUnauthorized,
 }: ChatSectionProps) {
@@ -76,6 +78,8 @@ export function ChatSection({
         support_suggestion: data.support_suggestion,
         originalQuery: czystePytanie,
       })
+      // po otrzymaniu odpowiedzi odswiezamy dane w aplikacji (np. licznik logow zapytan)
+      onAfterChat()
     } catch {
       onAddMessage({
         id: 'err-' + Date.now(),

@@ -21,6 +21,24 @@ from app.services.embeddings import get_embedding
 router = APIRouter(prefix="/documents", tags=["Documents CRUD"])
 
 
+# pomocnicza funkcja budujaca liste fragmentow razem z wektorami uwzgledniajacymi tytul i nazwe pliku
+async def _przygotuj_fragmenty_z_wektorami(
+    tytul: str, nazwa_pliku: str, autor: str, fragmenty: list[str]
+) -> list[tuple[str, list[float]]]:
+    pary_fragment_wektor = []
+    for frag in fragmenty:
+        # doklejamy tytul, plik i autora do tekstu dla wektora, zeby czat kojarzyl nazwe dokumentu z jego trescia
+        tekst_do_wektora = (
+            f"Tytuł dokumentu: {tytul}\n"
+            f"Nazwa pliku: {nazwa_pliku}\n"
+            f"Autor: {autor}\n\n"
+            f"{frag}"
+        )
+        wektor = await get_embedding(tekst_do_wektora)
+        pary_fragment_wektor.append((frag, wektor))
+    return pary_fragment_wektor
+
+
 # wgrywanie nowego dokumentu z pliku (.md, .txt, .pdf) i zapisanie jego wektorow w bazie
 @router.post("", response_model=DocumentUploadResponse, status_code=201)
 async def upload_document(
@@ -47,16 +65,19 @@ async def upload_document(
     if len(fragmenty) == 0:
         raise HTTPException(status_code=400, detail="Nie udało się podzielić dokumentu na fragmenty.")
 
-    pary_fragment_wektor = []
-    for frag in fragmenty:
-        wektor = await get_embedding(frag)
-        pary_fragment_wektor.append((frag, wektor))
-
+    # najpierw ustalamy koncowy tytul i autora, zeby uwzglednic je przy liczeniu wektorow
     tytul_koncowy = (title or "").strip()
     if tytul_koncowy == "":
         tytul_koncowy = os.path.splitext(nazwa_pliku)[0]
 
     autor_koncowy = author.strip() if author.strip() != "" else current_user.full_name
+
+    pary_fragment_wektor = await _przygotuj_fragmenty_z_wektorami(
+        tytul=tytul_koncowy,
+        nazwa_pliku=nazwa_pliku,
+        autor=autor_koncowy,
+        fragmenty=fragmenty,
+    )
 
     dok = store.create_document(
         title=tytul_koncowy,
@@ -81,17 +102,12 @@ async def create_document_from_text(
 ) -> DocumentUploadResponse:
     tekst = payload.content.strip()
     tytul = payload.title.strip()
-    if tytul == "" or len(tekst) < 5:
+    if tytul == "" or tekst == "":
         raise HTTPException(status_code=400, detail="Podaj tytuł oraz treść dokumentu.")
 
     fragmenty = chunk_text(tekst, settings.chunk_size, settings.chunk_overlap)
     if len(fragmenty) == 0:
-        raise HTTPException(status_code=400, detail="Treść dokumentu jest zbyt krótka.")
-
-    pary_fragment_wektor = []
-    for frag in fragmenty:
-        wektor = await get_embedding(frag)
-        pary_fragment_wektor.append((frag, wektor))
+        raise HTTPException(status_code=400, detail="Treść dokumentu nie może być pusta.")
 
     prosta_nazwa = re.sub(r"[^a-z0-9]+", "-", tytul.lower()).strip("-")
     if prosta_nazwa == "":
@@ -102,6 +118,13 @@ async def create_document_from_text(
         nazwa_pliku = nazwa_pliku + ".md"
 
     autor = payload.author.strip() if payload.author.strip() != "" else current_user.full_name
+
+    pary_fragment_wektor = await _przygotuj_fragmenty_z_wektorami(
+        tytul=tytul,
+        nazwa_pliku=nazwa_pliku,
+        autor=autor,
+        fragmenty=fragmenty,
+    )
 
     dok = store.create_document(
         title=tytul,
@@ -133,29 +156,41 @@ async def get_document(doc_id: str, current_user: UserInfo = Depends(get_current
     return dok
 
 
-# aktualizacja dokumentu i ponowne wyliczenie wektorow jesli zmieniono jego tresc
+# aktualizacja dokumentu i ponowne przeliczenie wszystkich jego fragmentow oraz wektorow
 @router.put("/{doc_id}", response_model=DocumentInfo)
 async def update_document(
     doc_id: str,
     payload: DocumentUpdate,
     current_user: UserInfo = Depends(require_admin),
 ) -> DocumentInfo:
-    pary_fragment_wektor = None
-    nowa_tresc = None
+    # pobieramy obecny dokument z bazy, zeby miec komplet aktualnych danych
+    istniejacy = store.get_document(doc_id)
+    if istniejacy is None:
+        raise HTTPException(status_code=404, detail="Nie znaleziono dokumentu.")
 
+    nowy_tytul = istniejacy.title
+    if payload.title is not None and payload.title.strip() != "":
+        nowy_tytul = payload.title.strip()
+
+    nowy_autor = istniejacy.author
+    if payload.author is not None and payload.author.strip() != "":
+        nowy_autor = payload.author.strip()
+
+    nowa_tresc = istniejacy.raw_content
     if payload.content is not None:
         nowa_tresc = payload.content.strip()
-        fragmenty = chunk_text(nowa_tresc, settings.chunk_size, settings.chunk_overlap)
-        if len(fragmenty) == 0:
-            raise HTTPException(status_code=400, detail="Treść dokumentu nie może być pusta.")
 
-        pary_fragment_wektor = []
-        for frag in fragmenty:
-            wektor = await get_embedding(frag)
-            pary_fragment_wektor.append((frag, wektor))
+    fragmenty = chunk_text(nowa_tresc, settings.chunk_size, settings.chunk_overlap)
+    if len(fragmenty) == 0:
+        raise HTTPException(status_code=400, detail="Treść dokumentu nie może być pusta.")
 
-    nowy_tytul = payload.title.strip() if payload.title is not None else None
-    nowy_autor = payload.author.strip() if payload.author is not None else None
+    # przeliczamy wektory na nowo z uwzglednieniem zaktualizowanego tytulu, autora i tresci
+    pary_fragment_wektor = await _przygotuj_fragmenty_z_wektorami(
+        tytul=nowy_tytul,
+        nazwa_pliku=istniejacy.filename,
+        autor=nowy_autor,
+        fragmenty=fragmenty,
+    )
 
     zaktualizowany = store.update_document(
         doc_id=doc_id,

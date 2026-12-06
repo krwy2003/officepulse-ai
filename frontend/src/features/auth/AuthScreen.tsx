@@ -15,6 +15,51 @@ const REGEX_HASLO_REJESTRACJA = /^(?=.*[a-zA-Z])(?=.*[0-9])\S{6,64}$/
 const REGEX_EMAIL = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/
 const REGEX_IMIE_NAZWISKO = /^[a-zA-ZąćęłńóśźżĄĆĘŁŃÓŚŹŻ\s-]{3,80}$/
 
+// prosta funkcja sprawdzajaca krok po kroku poprawnosc adresu email
+function sprawdzPoprawnoscEmaila(emailTekst: string): string {
+  if (emailTekst === '') {
+    return 'Pole e-mail nie może być puste.'
+  }
+  if (emailTekst.length > 128) {
+    return 'Adres e-mail jest za długi (maksymalnie 128 znaków).'
+  }
+  if (emailTekst.includes(' ')) {
+    return 'Adres e-mail nie może zawierać spacji.'
+  }
+  if (emailTekst.includes('..')) {
+    return 'Adres e-mail nie może zawierać dwóch kropek obok siebie.'
+  }
+
+  const czesci = emailTekst.split('@')
+  if (czesci.length !== 2 || czesci[0] === '' || czesci[1] === '') {
+    return 'Podaj poprawny adres e-mail (np. jan.kowalski@firma.pl).'
+  }
+
+  const czescLokalna = czesci[0]
+  const domena = czesci[1]
+
+  if (czescLokalna.startsWith('.') || czescLokalna.endsWith('.')) {
+    return 'Nazwa przed znakiem @ nie może zaczynać ani kończyć się kropką.'
+  }
+  if (!domena.includes('.') || domena.startsWith('.') || domena.endsWith('.')) {
+    return 'Domena w adresie e-mail ma nieprawidłowy format.'
+  }
+
+  const czlonyDomeny = domena.split('.')
+  for (let i = 0; i < czlonyDomeny.length; i++) {
+    const czlon = czlonyDomeny[i]
+    if (czlon === '' || czlon.startsWith('-') || czlon.endsWith('-')) {
+      return 'Domena w adresie e-mail ma nieprawidłowy format.'
+    }
+  }
+
+  if (!REGEX_EMAIL.test(emailTekst)) {
+    return 'Podaj poprawny adres e-mail (np. jan.kowalski@firma.pl).'
+  }
+
+  return ''
+}
+
 // ekran logowania i rejestracji konta
 export function AuthScreen({ theme, onToggleTheme, onAuthenticated }: AuthScreenProps) {
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login')
@@ -37,6 +82,7 @@ export function AuthScreen({ theme, onToggleTheme, onAuthenticated }: AuthScreen
   // obsluga wyslania formularza logowania razem z walidacja regex
   const handleLoginSubmit = async (e: FormEvent) => {
     e.preventDefault()
+    if (authBusy) return
     setAuthError('')
 
     const czystyLogin = loginUser.trim()
@@ -77,27 +123,29 @@ export function AuthScreen({ theme, onToggleTheme, onAuthenticated }: AuthScreen
     }
   }
 
-  // obsluga wyslania formularza rejestracji razem z walidacja regex kazdego pola
+  // obsluga wyslania formularza rejestracji razem z walidacja kazdego pola
   const handleRegisterSubmit = async (e: FormEvent) => {
     e.preventDefault()
+    if (authBusy) return
     setAuthError('')
 
     const czystyLogin = regUsername.trim()
     const czysteImie = regFullName.trim()
-    const czystyEmail = regEmail.trim()
+    const czystyEmail = regEmail.trim().toLowerCase()
 
     if (!REGEX_LOGIN.test(czystyLogin)) {
       setAuthError('Login musi mieć od 2 do 32 znaków i może zawierać tylko litery, cyfry oraz znaki . _ -')
       return
     }
 
-    if (!REGEX_IMIE_NAZWISKO.test(czysteImie)) {
+    if (!REGEX_IMIE_NAZWISKO.test(czysteImie) || czysteImie.startsWith('-') || czysteImie.endsWith('-') || czysteImie.includes('--')) {
       setAuthError('Imię i nazwisko może zawierać tylko litery, spacje i myślnik (min. 3 znaki).')
       return
     }
 
-    if (!REGEX_EMAIL.test(czystyEmail)) {
-      setAuthError('Podaj poprawny adres e-mail (np. jan.kowalski@firma.pl).')
+    const bladEmaila = sprawdzPoprawnoscEmaila(czystyEmail)
+    if (bladEmaila !== '') {
+      setAuthError(bladEmaila)
       return
     }
 
@@ -116,7 +164,7 @@ export function AuthScreen({ theme, onToggleTheme, onAuthenticated }: AuthScreen
           full_name: czysteImie,
           email: czystyEmail,
           role: regRole,
-          department: regDept,
+          department: regDept.trim(),
           password: regPass,
         }),
       })

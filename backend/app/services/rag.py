@@ -1,33 +1,293 @@
+import os
 import random
 import re
 import time
 
 from app.config import settings
 from app.dependencies import store
-from app.schemas.chat import ChatResponse
+from app.schemas.chat import ChatResponse, SourceChunk
 from app.services.embeddings import get_embedding
 from app.services.llm import generate_answer, infer_support_team
+
+# lista prostych slow pomocniczych, ktore pomijamy przy wyszukiwaniu slow kluczowych w pytaniu
+STOP_SLOWA = [
+    "jak", "jaka", "jaki", "jakie", "jakim", "czy", "jest", "sa", "są", "sie", "się",
+    "oraz", "albo", "lub", "dla", "przy", "nad", "pod", "bez", "przez", "po", "do",
+    "na", "we", "ze", "od", "za", "co", "kto", "gdzie", "kiedy", "dlaczego", "ile",
+    "informacje", "informacji", "zawiera", "znajduje", "znajduja", "znajdują",
+    "dokument", "dokumencie", "dokumentu", "dokumentacji", "plik", "pliku",
+    "baza", "bazie", "wiedzy", "temat", "opisz", "opisano", "powiedz", "pokaz", "pokaż",
+    "wypisz", "podaj", "mozna", "można", "mamy", "systemie", "firmie",
+    "the", "and", "for", "with", "what", "how",
+]
+
+
+# funkcja zamienia tekst na male litery i usuwa znaki interpunkcyjne oraz cudzyslowy (np. „Hello World”)
+def _oczysc_tekst(tekst: str) -> str:
+    maly = tekst.lower()
+    bez_znakow = re.sub(r"[^a-z0-9ąćęłńóśźż._-]+", " ", maly)
+    czysty = " ".join(bez_znakow.split())
+    return czysty
+
+
+# wyciagamy z pytania najwazniejsze slowa kluczowe (bez krotkich spojnikow i slow ogolnych)
+def _wyciagnij_slowa_kluczowe(pytanie: str) -> list[str]:
+    czyste = _oczysc_tekst(pytanie)
+    wszystkie_slowa = czyste.split(" ")
+    wynik = []
+    for slowo in wszystkie_slowa:
+        oczyszczone_slowo = slowo.strip("._-")
+        if len(oczyszczone_slowo) >= 2 and oczyszczone_slowo not in STOP_SLOWA:
+            if oczyszczone_slowo not in wynik:
+                wynik.append(oczyszczone_slowo)
+    return wynik
+
+
+# sprawdzamy czy podane slowo kluczowe (lub jego poczatek przy odmianie przez przypadki) wystepuje w tekscie
+def _czy_slowo_pasuje(slowo: str, tekst_maly: str) -> bool:
+    if slowo in tekst_maly:
+        return True
+    # dla dluzszych polskich wyrazow sprawdzamy tez rdzen (pierwsze 5 liter, np. "urlop" dla "urlopowych")
+    if len(slowo) >= 5:
+        rdzen = slowo[:5]
+        if rdzen in tekst_maly:
+            return True
+    return False
+
+
+# przeszukujemy aktualne dokumenty w bazie po tytule, nazwie pliku oraz slowach kluczowych
+def _szukaj_w_dokumentach_tekstowo(query: str) -> list[SourceChunk]:
+    dopasowane = []
+    czyste_pytanie = _oczysc_tekst(query)
+    slowa_pytania = _wyciagnij_slowa_kluczowe(query)
+
+    # pobieramy zawsze aktualna liste dokumentow prosto z bazy
+    dokumenty = store.list_documents()
+
+    for dok in dokumenty:
+        szczegoly = store.get_document(dok.id)
+        if szczegoly is None or len(szczegoly.chunks) == 0:
+            continue
+
+        czysty_tytul = _oczysc_tekst(dok.title)
+        czysta_nazwa_pliku = _oczysc_tekst(dok.filename)
+        nazwa_bez_rozszerzenia = _oczysc_tekst(os.path.splitext(dok.filename)[0])
+
+        # 1. sprawdzamy czy uzytkownik podal w pytaniu wprost tytul dokumentu lub nazwe pliku
+        trafiono_tytul = False
+        if czysty_tytul != "" and len(czysty_tytul) >= 2 and czysty_tytul in czyste_pytanie:
+            trafiono_tytul = True
+        elif czysta_nazwa_pliku != "" and czysta_nazwa_pliku in czyste_pytanie:
+            trafiono_tytul = True
+        elif nazwa_bez_rozszerzenia != "" and len(nazwa_bez_rozszerzenia) >= 3 and nazwa_bez_rozszerzenia in czyste_pytanie:
+            trafiono_tytul = True
+
+        if trafiono_tytul:
+            # jesli padla nazwa dokumentu, bierzemy jego poczatkowe fragmenty zeby czat znal caly kontekst
+            for ch in szczegoly.chunks[:3]:
+                dopasowane.append(
+                    SourceChunk(
+                        chunk_id=ch.id,
+                        document_id=dok.id,
+                        document_title=dok.title,
+                        source_path=dok.source_path,
+                        author=dok.author,
+                        similarity=0.95,
+                        content=ch.content,
+                    )
+                )
+            continue
+
+        # 2. jesli nie padl pelny tytul, sprawdzamy ile slow kluczowych pasuje do tytulu i fragmentow
+        if len(slowa_pytania) == 0:
+            continue
+
+        minimalna_liczba_trafien = 1
+        if len(slowa_pytania) >= 2:
+            minimalna_liczba_trafien = 2
+
+        for ch in szczegoly.chunks:
+            tekst_razem = (dok.title + " " + dok.filename + " " + ch.content).lower()
+            ile_trafien = 0
+            for slowo in slowa_pytania:
+                if _czy_slowo_pasuje(slowo, tekst_razem):
+                    ile_trafien += 1
+
+            if ile_trafien >= minimalna_liczba_trafien:
+                # przeliczamy odsetek trafionych slow na ocene podobienstwa
+                udzial = ile_trafien / len(slowa_pytania)
+                ocena = round(0.35 + (0.50 * udzial), 4)
+                dopasowane.append(
+                    SourceChunk(
+                        chunk_id=ch.id,
+                        document_id=dok.id,
+                        document_title=dok.title,
+                        source_path=dok.source_path,
+                        author=dok.author,
+                        similarity=ocena,
+                        content=ch.content,
+                    )
+                )
+
+    # sortujemy znalezione fragmenty od najwyzszego dopasowania
+    dopasowane.sort(key=lambda el: el.similarity, reverse=True)
+    return dopasowane
+
+
+# sprawdzamy czy uzytkownik pyta o aktualny stan innych sekcji systemu (spis dokumentow, zgloszenia, uzytkownicy)
+def _szukaj_w_danych_systemowych(query: str) -> list[SourceChunk]:
+    wyniki_systemowe = []
+    male_pytanie = query.lower()
+
+    # A. pytanie o ogolna liste / liczbe dokumentow w bazie wiedzy
+    frazy_lista_dok = [
+        "jakie dokumenty",
+        "jakie są dokumenty",
+        "jakie sa dokumenty",
+        "lista dokument",
+        "wszystkie dokumenty",
+        "ile dokument",
+        "ile jest dokument",
+        "jakie pliki",
+        "spis dokument",
+    ]
+    pyta_o_liste_dok = False
+    for fraza in frazy_lista_dok:
+        if fraza in male_pytanie:
+            pyta_o_liste_dok = True
+            break
+
+    if pyta_o_liste_dok:
+        aktualne_dok = store.list_documents()
+        if len(aktualne_dok) > 0:
+            wiersze_dok = [f"Aktualna liczba dokumentów w Bazie Wiedzy: {len(aktualne_dok)}."]
+            for d in aktualne_dok:
+                wiersze_dok.append(
+                    f"- Tytuł: „{d.title}” | Plik: {d.filename} | Autor: {d.author} | Fragmenty: {d.chunk_count}"
+                )
+            wyniki_systemowe.append(
+                SourceChunk(
+                    chunk_id="sys-documents-list",
+                    document_id="system-documents",
+                    document_title="Aktualny spis dokumentów w Bazie Wiedzy",
+                    source_path="system/documents",
+                    author="System",
+                    similarity=0.96,
+                    content="\n".join(wiersze_dok),
+                )
+            )
+
+    # B. pytanie o zgloszenia wsparcia (pomijamy sugestie sprawdzajaca brak dokumentacji w bazie wiedzy)
+    czy_pytanie_o_brak_w_bazie = male_pytanie.startswith("czy w bazie wiedzy opisano temat zgłoszenia")
+    if not czy_pytanie_o_brak_w_bazie:
+        slowa_o_zgloszeniach = ["zgłoszen", "zgloszen", "ticket", "incydent"]
+        pyta_o_zgloszenia = False
+        for sl in slowa_o_zgloszeniach:
+            if sl in male_pytanie:
+                pyta_o_zgloszenia = True
+                break
+
+        if pyta_o_zgloszenia:
+            zgloszenia = store.list_tickets()
+            if len(zgloszenia) > 0:
+                wiersze_t = [f"Aktualna liczba zgłoszeń wsparcia w systemie: {len(zgloszenia)}."]
+                for t in zgloszenia[:10]:
+                    wiersze_t.append(
+                        f"- Tytuł: „{t.title}” | Status: {t.status} | Priorytet: {t.priority} "
+                        f"| Zespół: {t.target_team} | Autor: {t.created_by}\n  Opis: {t.description}"
+                    )
+                wyniki_systemowe.append(
+                    SourceChunk(
+                        chunk_id="sys-tickets-list",
+                        document_id="system-tickets",
+                        document_title="Aktualne zgłoszenia wsparcia (Tickets)",
+                        source_path="system/tickets",
+                        author="System",
+                        similarity=0.94,
+                        content="\n".join(wiersze_t),
+                    )
+                )
+
+    # C. pytanie o konta uzytkownikow, pracownikow lub administratorow w systemie
+    slowa_o_uzytkownikach = [
+        "użytkowni",
+        "uzytkowni",
+        "pracowni",
+        "administrator",
+        "kto pracuje",
+        "lista kont",
+        "kto jest w dziale",
+    ]
+    pyta_o_ludzi = False
+    for sl in slowa_o_uzytkownikach:
+        if sl in male_pytanie:
+            pyta_o_ludzi = True
+            break
+
+    if pyta_o_ludzi:
+        uzytkownicy = store.list_users()
+        if len(uzytkownicy) > 0:
+            wiersze_u = [f"Zarejestrowani użytkownicy w systemie ({len(uzytkownicy)}):"]
+            for u in uzytkownicy:
+                email_info = u.email if u.email != "" else "brak"
+                wiersze_u.append(
+                    f"- {u.full_name} (login: {u.username}, rola: {u.role}, dział: {u.department}, e-mail: {email_info})"
+                )
+            wyniki_systemowe.append(
+                SourceChunk(
+                    chunk_id="sys-users-list",
+                    document_id="system-users",
+                    document_title="Lista użytkowników i działów w systemie",
+                    source_path="system/users",
+                    author="System",
+                    similarity=0.92,
+                    content="\n".join(wiersze_u),
+                )
+            )
+
+    return wyniki_systemowe
 
 
 # glowny proces wyszukiwania informacji (RAG) dla zapytania z czatu
 async def process_chat(query: str, session_id: str) -> ChatResponse:
     czas_start = time.time()
 
-    # krok 1: zamieniamy pytanie uzytkownika na wektor liczbowy
+    # krok 1: zamieniamy pytanie uzytkownika na wektor liczbowy i szukamy w bazie wektorowej
     wektor_pytania = await get_embedding(query)
+    znalezione_wektorowo = store.search_chunks(wektor_pytania, top_k=settings.top_k_chunks)
 
-    # krok 2: szukamy najbardziej podobnych fragmentow w bazie danych
-    znalezione = store.search_chunks(wektor_pytania, top_k=settings.top_k_chunks)
+    # krok 2: dodatkowo przeszukujemy aktualna baze po tytulach dokumentow, slowach kluczowych i danych systemu
+    znalezione_tekstowo = _szukaj_w_dokumentach_tekstowo(query)
+    znalezione_systemowe = _szukaj_w_danych_systemowych(query)
 
+    # laczymy wszystkie dopasowane zrodla bez powtorzen (najpierw najdokladniejsze trafienia)
     pasujace_fragmenty = []
-    for fragment in znalezione:
-        if fragment.similarity >= settings.similarity_threshold:
-            pasujace_fragmenty.append(fragment)
+    dodane_id = []
+
+    for frag in znalezione_systemowe:
+        if frag.chunk_id not in dodane_id:
+            pasujace_fragmenty.append(frag)
+            dodane_id.append(frag.chunk_id)
+
+    for frag in znalezione_tekstowo:
+        if frag.chunk_id not in dodane_id:
+            pasujace_fragmenty.append(frag)
+            dodane_id.append(frag.chunk_id)
+
+    for frag in znalezione_wektorowo:
+        if frag.similarity >= settings.similarity_threshold:
+            if frag.chunk_id not in dodane_id:
+                pasujace_fragmenty.append(frag)
+                dodane_id.append(frag.chunk_id)
+
+    # sortujemy koncowa liste po podobienstwie i zostawiamy maksymalnie 6 najlepszych fragmentow
+    pasujace_fragmenty.sort(key=lambda el: el.similarity, reverse=True)
+    pasujace_fragmenty = pasujace_fragmenty[:6]
 
     # zapisujemy pytanie uzytkownika w historii rozmowy
     store.add_message(session_id, "user", query, [])
 
-    # jesli zaden fragment nie przekroczyl progu podobienstwa to proponujemy kontakt ze wsparciem
+    # jesli zaden sposob wyszukiwania nic nie znalazl to proponujemy kontakt ze wsparciem
     if len(pasujace_fragmenty) == 0:
         sugestia = infer_support_team(query)
         odpowiedz_brak = (
@@ -39,8 +299,8 @@ async def process_chat(query: str, session_id: str) -> ChatResponse:
 
         czas_ms = int((time.time() - czas_start) * 1000)
         najlepsze_podobienstwo = None
-        if len(znalezione) > 0:
-            najlepsze_podobienstwo = znalezione[0].similarity
+        if len(znalezione_wektorowo) > 0:
+            najlepsze_podobienstwo = znalezione_wektorowo[0].similarity
 
         store.log_query(session_id, query, 0, najlepsze_podobienstwo, True, czas_ms)
 
@@ -53,7 +313,7 @@ async def process_chat(query: str, session_id: str) -> ChatResponse:
             llm_mode="none",
         )
 
-    # krok 3 i 4: budujemy prompt i generujemy odpowiedz przez model Ollama
+    # krok 3 i 4: budujemy prompt ze znalezionych danych i generujemy odpowiedz
     odpowiedz_ai, tryb_llm = await generate_answer(query, pasujace_fragmenty)
 
     lista_zrodel = []

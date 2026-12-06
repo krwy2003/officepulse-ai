@@ -184,18 +184,26 @@ class InMemoryStore:
     def create_user(
         self, username: str, email: str, full_name: str, role: str, department: str, password_hash: str
     ) -> UserInfo:
+        czysty_login = username.strip()
+        czysty_email = email.strip().lower()
+
+        # przechodzimy po wszystkich kontach i sprawdzamy czy login lub email nie sa juz zajete
         for istniejacy in self.users.values():
-            if istniejacy["username"].lower() == username.lower():
+            if istniejacy["username"].strip().lower() == czysty_login.lower():
                 raise ValueError("Użytkownik o podanym loginie już istnieje.")
+
+            istniejacy_email = istniejacy.get("email", "").strip().lower()
+            if czysty_email != "" and istniejacy_email == czysty_email:
+                raise ValueError("Użytkownik o podanym adresie e-mail już istnieje.")
 
         nowe_id = str(uuid.uuid4())
         dane = {
             "id": nowe_id,
-            "username": username,
-            "email": email,
-            "full_name": full_name,
+            "username": czysty_login,
+            "email": czysty_email,
+            "full_name": full_name.strip(),
             "role": role,
-            "department": department,
+            "department": department.strip(),
             "password_hash": password_hash,
             "created_at": datetime.now(timezone.utc),
         }
@@ -216,13 +224,22 @@ class InMemoryStore:
             return None
 
         if email is not None:
-            u["email"] = email
+            czysty_email = email.strip().lower()
+            # sprawdzamy czy zaden inny uzytkownik nie ma juz przypisanego tego emaila
+            if czysty_email != "":
+                for inny_id, inny_u in self.users.items():
+                    if inny_id != user_id:
+                        inny_email = inny_u.get("email", "").strip().lower()
+                        if inny_email == czysty_email:
+                            raise ValueError("Użytkownik o podanym adresie e-mail już istnieje.")
+            u["email"] = czysty_email
+
         if full_name is not None:
-            u["full_name"] = full_name
+            u["full_name"] = full_name.strip()
         if role is not None:
             u["role"] = role
         if department is not None:
-            u["department"] = department
+            u["department"] = department.strip()
         if password_hash is not None:
             u["password_hash"] = password_hash
 

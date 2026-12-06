@@ -34,11 +34,6 @@ async def seed_initial_documents() -> None:
         if len(fragmenty) == 0:
             continue
 
-        pary_fragment_wektor = []
-        for frag in fragmenty:
-            wektor = await get_embedding(frag)
-            pary_fragment_wektor.append((frag, wektor))
-
         linie = tekst.splitlines()
         if len(linie) > 0:
             tytul = linie[0].lstrip("# ").strip()
@@ -47,6 +42,13 @@ async def seed_initial_documents() -> None:
 
         if tytul == "":
             tytul = sciezka.stem
+
+        # przy indeksowaniu dolaczamy tytul i nazwe pliku do tekstu wektora
+        pary_fragment_wektor = []
+        for frag in fragmenty:
+            tekst_do_wektora = f"Tytuł dokumentu: {tytul}\nNazwa pliku: {sciezka.name}\n\n{frag}"
+            wektor = await get_embedding(tekst_do_wektora)
+            pary_fragment_wektor.append((frag, wektor))
 
         store.create_document(
             title=tytul,

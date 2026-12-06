@@ -5,13 +5,16 @@ CREATE EXTENSION IF NOT EXISTS vector;
 CREATE TABLE IF NOT EXISTS users (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     username VARCHAR(64) UNIQUE NOT NULL,
-    email VARCHAR(128) NOT NULL DEFAULT '',
+    email VARCHAR(128) UNIQUE NOT NULL,
     full_name VARCHAR(120) NOT NULL,
     role VARCHAR(32) NOT NULL CHECK (role IN ('employee', 'admin')),
     department VARCHAR(64) NOT NULL,
     password_hash VARCHAR(128) NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_lower
+    ON users (LOWER(email)) WHERE email <> '';
 
 -- Registry of indexed files / documents
 CREATE TABLE IF NOT EXISTS documents (

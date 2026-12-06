@@ -189,16 +189,40 @@ export default function App() {
     }
   }, [token, user?.role])
 
-  // gdy zmieni sie liczba dokumentow albo zgloszen odswiezamy proponowane pytania
+  // cykliczne odswiezanie danych w tle co 15 sekund, zeby strona i liczniki byly stale aktualne
   useEffect(() => {
-    if (token && (documents.length > 0 || tickets.length > 0)) {
-      void fetchSuggestions()
-    }
-  }, [documents.length, tickets.length])
+    if (!token || !user) return
+
+    const timer = window.setInterval(() => {
+      void fetchDocuments()
+      void fetchTickets()
+      if (user.role === 'admin') {
+        void fetchUsers()
+        void fetchLogs()
+      }
+    }, 15000)
+
+    return () => window.clearInterval(timer)
+  }, [token, user?.role])
+
+  // pomocnicze funkcje odswiezajace jednoczesnie liste oraz propozycje pytan do czatu po kazdej zmianie CRUD
+  const refreshDocumentsAndSuggestions = async () => {
+    await fetchDocuments()
+    await fetchSuggestions()
+  }
+
+  const refreshTicketsAndSuggestions = async () => {
+    await fetchTickets()
+    await fetchSuggestions()
+  }
 
   const handleSelectTab = (wybranaZakladka: Tab) => {
     setTab(wybranaZakladka)
-    if (wybranaZakladka === 'chat') void fetchSuggestions()
+    if (wybranaZakladka === 'chat') {
+      void fetchDocuments()
+      void fetchTickets()
+      void fetchSuggestions()
+    }
     if (wybranaZakladka === 'documents') void fetchDocuments()
     if (wybranaZakladka === 'tickets') void fetchTickets()
     if (wybranaZakladka === 'users') void fetchUsers()
@@ -251,8 +275,13 @@ export default function App() {
             onAddMessage={handleAddChatMessage}
             suggestedPrompts={suggestedPrompts}
             onRefreshSuggestions={() => void fetchSuggestions()}
+            onAfterChat={() => {
+              if (user.role === 'admin') {
+                void fetchLogs()
+              }
+            }}
             onTicketCreated={async () => {
-              await fetchTickets()
+              await refreshTicketsAndSuggestions()
               setTab('tickets')
             }}
             onUnauthorized={logout}
@@ -264,7 +293,7 @@ export default function App() {
             token={token}
             user={user}
             documents={documents}
-            onRefresh={fetchDocuments}
+            onRefresh={refreshDocumentsAndSuggestions}
           />
         )}
 
@@ -274,7 +303,7 @@ export default function App() {
             user={user}
             sessionId={sessionId}
             tickets={tickets}
-            onRefresh={fetchTickets}
+            onRefresh={refreshTicketsAndSuggestions}
           />
         )}
 

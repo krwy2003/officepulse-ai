@@ -21,6 +21,7 @@ export function UsersSection({ token, currentUser, users, onRefresh }: UsersSect
   const [role, setRole] = useState<'employee' | 'admin'>('employee')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
+  const [saving, setSaving] = useState(false)
 
   const openCreateModal = () => {
     setModalMode('create')
@@ -46,54 +47,88 @@ export function UsersSection({ token, currentUser, users, onRefresh }: UsersSect
     setError('')
   }
 
-  // zapis nowego lub edytowanego uzytkownika z obsluga komunikatow bledow z backendu
+  // zapis nowego lub edytowanego uzytkownika z obsluga komunikatow bledow i duplikatow
   const handleSaveModal = async (e: FormEvent) => {
     e.preventDefault()
+    if (saving) return
     setError('')
 
-    if (modalMode === 'create') {
-      const res = await fetch(`${API_BASE}/users`, {
-        method: 'POST',
-        headers: buildAuthHeaders(token, { 'Content-Type': 'application/json' }),
-        body: JSON.stringify({
-          username,
-          full_name: fullName,
-          email,
-          department,
-          role,
-          password,
-        }),
-      })
-      const data = await res.json()
-      if (!res.ok) {
-        setError(typeof data.detail === 'string' ? data.detail : 'Błąd tworzenia użytkownika.')
-        return
-      }
-      setModalMode(null)
-      await onRefresh()
-    } else if (modalMode === 'edit' && editingUserId) {
-      const dane: Record<string, string> = {
-        full_name: fullName,
-        email,
-        department,
-        role,
-      }
-      if (password.trim() !== '') {
-        dane.password = password.trim()
-      }
+    const czystyLogin = username.trim()
+    const czysteImie = fullName.trim()
+    const czystyEmail = email.trim().toLowerCase()
+    const czystyDzial = department.trim()
 
-      const res = await fetch(`${API_BASE}/users/${editingUserId}`, {
-        method: 'PUT',
-        headers: buildAuthHeaders(token, { 'Content-Type': 'application/json' }),
-        body: JSON.stringify(dane),
-      })
-      const data = await res.json()
-      if (!res.ok) {
-        setError(typeof data.detail === 'string' ? data.detail : 'Błąd edycji użytkownika.')
+    if (czystyEmail === '') {
+      setError('Pole e-mail nie może być puste.')
+      return
+    }
+
+    // sprawdzamy w petli po zaladowanej liscie czy email nie jest juz zajety przez kogos innego
+    for (let i = 0; i < users.length; i++) {
+      const istniejacy = users[i]
+      if (modalMode === 'create' && istniejacy.username.toLowerCase() === czystyLogin.toLowerCase()) {
+        setError('Użytkownik o podanym loginie już istnieje.')
         return
       }
-      setModalMode(null)
-      await onRefresh()
+      const istniejacyEmail = (istniejacy.email || '').trim().toLowerCase()
+      if (istniejacyEmail !== '' && istniejacyEmail === czystyEmail) {
+        if (modalMode === 'create' || istniejacy.id !== editingUserId) {
+          setError('Użytkownik o podanym adresie e-mail już istnieje.')
+          return
+        }
+      }
+    }
+
+    setSaving(true)
+    try {
+      if (modalMode === 'create') {
+        const res = await fetch(`${API_BASE}/users`, {
+          method: 'POST',
+          headers: buildAuthHeaders(token, { 'Content-Type': 'application/json' }),
+          body: JSON.stringify({
+            username: czystyLogin,
+            full_name: czysteImie,
+            email: czystyEmail,
+            department: czystyDzial,
+            role,
+            password,
+          }),
+        })
+        const data = await res.json()
+        if (!res.ok) {
+          setError(typeof data.detail === 'string' ? data.detail : 'Błąd tworzenia użytkownika.')
+          return
+        }
+        setModalMode(null)
+        await onRefresh()
+      } else if (modalMode === 'edit' && editingUserId) {
+        const dane: Record<string, string> = {
+          full_name: czysteImie,
+          email: czystyEmail,
+          department: czystyDzial,
+          role,
+        }
+        if (password.trim() !== '') {
+          dane.password = password.trim()
+        }
+
+        const res = await fetch(`${API_BASE}/users/${editingUserId}`, {
+          method: 'PUT',
+          headers: buildAuthHeaders(token, { 'Content-Type': 'application/json' }),
+          body: JSON.stringify(dane),
+        })
+        const data = await res.json()
+        if (!res.ok) {
+          setError(typeof data.detail === 'string' ? data.detail : 'Błąd edycji użytkownika.')
+          return
+        }
+        setModalMode(null)
+        await onRefresh()
+      }
+    } catch {
+      setError('Błąd połączenia z serwerem.')
+    } finally {
+      setSaving(false)
     }
   }
 

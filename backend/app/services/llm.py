@@ -6,8 +6,10 @@ from app.schemas.chat import SourceChunk, SupportSuggestion
 # instrukcja systemowa wysylana do modelu jezykowego
 INSTRUKCJA_SYSTEMOWA = (
     "Jesteś OfficePulse AI - lokalnym asystentem wiedzy w firmie IT. "
-    "Odpowiadaj wyłącznie na podstawie podanych niżej fragmentów dokumentacji. "
-    "Jeśli w tekście nie ma odpowiedzi, napisz o tym wprost. "
+    "Odpowiadaj wyłącznie na podstawie podanych niżej fragmentów z bazy wiedzy oraz danych systemowych "
+    "(dokumentów, zgłoszeń wsparcia i listy pracowników). "
+    "Zwracaj uwagę na tytuły dokumentów i nazwy źródeł podane w nagłówkach fragmentów. "
+    "Jeśli w podanych materiałach nie ma odpowiedzi, napisz o tym wprost. "
     "Pisz krótko, konkretnie i po polsku."
 )
 
@@ -100,13 +102,13 @@ async def generate_answer(query: str, chunks: list[SourceChunk]) -> tuple[str, s
     # odpowiedz zapasowa gdy serwer Ollama jest wylaczony
     pierwszy = chunks[0]
     wypisane = []
-    for c in chunks[:2]:
+    for c in chunks[:3]:
         wypisane.append(f"- {c.document_title} ({c.source_path}):\n{c.content}")
 
     tekst_zapasowy = (
-        f"Na podstawie dokumentu „{pierwszy.document_title}”:\n\n"
+        f"Na podstawie źródła „{pierwszy.document_title}”:\n\n"
         + "\n\n".join(wypisane)
-        + "\n\n(Serwer Ollama jest niedostępny - wyświetlono dopasowane fragmenty bezpośrednio z bazy danych.)"
+        + "\n\n(Serwer Ollama jest niedostępny - wyświetlono dopasowane informacje bezpośrednio z bazy danych.)"
     )
     return tekst_zapasowy, "fallback"
 

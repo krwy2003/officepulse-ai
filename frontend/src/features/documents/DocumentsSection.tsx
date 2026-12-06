@@ -1,4 +1,4 @@
-import { FormEvent, useState } from 'react'
+import { FormEvent, useRef, useState } from 'react'
 import { API_BASE, buildAuthHeaders } from '../../api/client'
 import { DocumentDetail, DocumentInfo, UserInfo } from '../../types'
 import { EditDocumentModal, ViewDocumentModal } from './DocumentModals'
@@ -18,6 +18,7 @@ export function DocumentsSection({ token, user, documents, onRefresh }: Document
   const [uploadAuthor, setUploadAuthor] = useState('Administrator IT')
   const [uploading, setUploading] = useState(false)
   const [docNotice, setDocNotice] = useState('')
+  const plikInputRef = useRef<HTMLInputElement>(null)
 
   const [viewingDoc, setViewingDoc] = useState<DocumentDetail | null>(null)
   const [modalMode, setModalMode] = useState<'create' | 'edit' | null>(null)
@@ -55,6 +56,10 @@ export function DocumentsSection({ token, user, documents, onRefresh }: Document
         setDocNotice(data.message)
         setUploadFile(null)
         setUploadTitle('')
+        // czyscimy pole wyboru pliku po udanym wgraniu, zeby mozna bylo wgrac kolejny plik
+        if (plikInputRef.current) {
+          plikInputRef.current.value = ''
+        }
         await onRefresh()
       }
     } catch {
@@ -182,6 +187,7 @@ export function DocumentsSection({ token, user, documents, onRefresh }: Document
           <form onSubmit={handleUploadSubmit}>
             <div className="form-grid">
               <input
+                ref={plikInputRef}
                 className="input"
                 type="file"
                 accept=".md,.txt,.pdf"

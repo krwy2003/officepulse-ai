@@ -136,16 +136,16 @@ Przy pierwszym uruchomieniu baza danych jest automatycznie zasilana przykładowy
 - **Administrator IT (`admin` — Content Manager)**: login `admin`, hasło `admin123`
 - **HR Manager (`admin` — Content Manager)**: login `hr`, hasło `hr123`
 
-Możesz również utworzyć nowe konto w zakładce **Rejestracja** na ekranie startowym, wybierając grupę użytkowników (`Pracownik / Inżynier` lub `Administrator IT / HR`).
+Możesz również utworzyć nowe konto w zakładce **Rejestracja** na ekranie startowym, wybierając grupę użytkowników (`Pracownik / Inżynier` lub `Administrator IT / HR`). System waliduje poprawność wszystkich pól formularza (RegEx, długość i format adresu e-mail) oraz blokuje duplikaty loginów i adresów e-mail (bez względu na wielkość liter).
 
 ---
 
 ## 5. Architektura i główne endpointy API
 
 ### Moduły systemu
-- **`frontend`**: React + TypeScript + Vite (serwowany przez Nginx w kontenerze) — czat z losowymi propozycjami zapytań, baza wiedzy, zgłoszenia, zarządzanie użytkownikami oraz logi zapytań.
-- **`backend`**: FastAPI (Python) — REST API + WebSocket, walidacja RegEx, autoryzacja RBAC, chunking dokumentów (`.md`, `.txt`, `.pdf`) i pipeline RAG.
-- **`db`**: PostgreSQL 16 + `pgvector` (indeks HNSW) — przechowywanie dokumentów, wektorów, użytkowników, sesji czatu, zgłoszeń oraz logów.
+- **`frontend`**: React + TypeScript + Vite (serwowany przez Nginx w kontenerze) — czat z losowymi propozycjami zapytań, baza wiedzy, zgłoszenia, zarządzanie użytkownikami oraz logi zapytań (z automatycznym odświeżaniem list, liczników i sugestii po zmianach CRUD).
+- **`backend`**: FastAPI (Python) — REST API + WebSocket, walidacja formularzy i blokada duplikatów kont/e-maili, autoryzacja RBAC, chunking dokumentów (`.md`, `.txt`, `.pdf`) i hybrydowy pipeline RAG (wyszukiwanie wektorowe + dopasowanie po tytułach, nazwach plików, słowach kluczowych oraz bieżącym stanie dokumentów, zgłoszeń i użytkowników).
+- **`db`**: PostgreSQL 16 + `pgvector` (indeks HNSW) — przechowywanie dokumentów, wektorów, użytkowników (z unikalnym loginem i adresem e-mail), sesji czatu, zgłoszeń oraz logów.
 - **`ollama`**: Lokalny serwer modeli językowych i wektorowych (`llama3.2`, `all-minilm`).
 
 ### Zestawienie endpointów FastAPI

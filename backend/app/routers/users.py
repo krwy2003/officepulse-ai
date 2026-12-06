@@ -2,7 +2,12 @@ import re
 from fastapi import APIRouter, Depends, HTTPException
 
 from app.dependencies import store
-from app.routers.auth import REGEX_EMAIL, REGEX_HASLO_REJESTRACJA, REGEX_IMIE_NAZWISKO, REGEX_LOGIN
+from app.routers.auth import (
+    REGEX_HASLO_REJESTRACJA,
+    REGEX_LOGIN,
+    sprawdz_poprawnosc_emaila,
+    sprawdz_poprawnosc_imienia,
+)
 from app.schemas.auth import UserCreateRequest, UserInfo, UserUpdateRequest
 from app.services.auth import hash_password, require_admin
 
@@ -31,14 +36,27 @@ async def create_user_endpoint(
 ) -> UserInfo:
     login_tekst = payload.username.strip()
     imie_nazwisko = payload.full_name.strip()
-    email_tekst = payload.email.strip()
+    email_tekst = payload.email.strip().lower()
+    dzial = payload.department.strip()
+    rola = payload.role.strip()
 
     if not re.match(REGEX_LOGIN, login_tekst):
         raise HTTPException(status_code=400, detail="Nieprawidłowy format loginu.")
-    if not re.match(REGEX_IMIE_NAZWISKO, imie_nazwisko):
-        raise HTTPException(status_code=400, detail="Imię i nazwisko może zawierać tylko litery i spacje.")
-    if email_tekst != "" and not re.match(REGEX_EMAIL, email_tekst):
-        raise HTTPException(status_code=400, detail="Nieprawidłowy format adresu e-mail.")
+
+    blad_imienia = sprawdz_poprawnosc_imienia(imie_nazwisko)
+    if blad_imienia != "":
+        raise HTTPException(status_code=400, detail=blad_imienia)
+
+    blad_emaila = sprawdz_poprawnosc_emaila(email_tekst)
+    if blad_emaila != "":
+        raise HTTPException(status_code=400, detail=blad_emaila)
+
+    if rola not in ["employee", "admin"]:
+        raise HTTPException(status_code=400, detail="Wybrano nieprawidłową rolę użytkownika.")
+
+    if dzial == "" or len(dzial) > 64:
+        raise HTTPException(status_code=400, detail="Podaj poprawną nazwę działu (1-64 znaki).")
+
     if not re.match(REGEX_HASLO_REJESTRACJA, payload.password):
         raise HTTPException(
             status_code=400,
@@ -50,8 +68,8 @@ async def create_user_endpoint(
             username=login_tekst,
             email=email_tekst,
             full_name=imie_nazwisko,
-            role=payload.role,
-            department=payload.department.strip(),
+            role=rola,
+            department=dzial,
             password_hash=hash_password(payload.password),
         )
     except ValueError as exc:
@@ -72,21 +90,44 @@ async def update_user_endpoint(
             )
         nowy_hash = hash_password(payload.password)
 
-    nowy_email = payload.email.strip() if payload.email is not None else None
-    if nowy_email is not None and nowy_email != "" and not re.match(REGEX_EMAIL, nowy_email):
-        raise HTTPException(status_code=400, detail="Nieprawidłowy format adresu e-mail.")
+    nowy_email = None
+    if payload.email is not None:
+        nowy_email = payload.email.strip().lower()
+        blad_emaila = sprawdz_poprawnosc_emaila(nowy_email)
+        if blad_emaila != "":
+            raise HTTPException(status_code=400, detail=blad_emaila)
 
-    nowe_imie = payload.full_name.strip() if payload.full_name is not None else None
-    nowy_dzial = payload.department.strip() if payload.department is not None else None
+    nowe_imie = None
+    if payload.full_name is not None:
+        nowe_imie = payload.full_name.strip()
+        blad_imienia = sprawdz_poprawnosc_imienia(nowe_imie)
+        if blad_imienia != "":
+            raise HTTPException(status_code=400, detail=blad_imienia)
 
-    zaktualizowany = store.update_user(
-        user_id=user_id,
-        email=nowy_email,
-        full_name=nowe_imie,
-        role=payload.role,
-        department=nowy_dzial,
-        password_hash=nowy_hash,
-    )
+    nowa_rola = None
+    if payload.role is not None:
+        nowa_rola = payload.role.strip()
+        if nowa_rola not in ["employee", "admin"]:
+            raise HTTPException(status_code=400, detail="Wybrano nieprawidłową rolę użytkownika.")
+
+    nowy_dzial = None
+    if payload.department is not None:
+        nowy_dzial = payload.department.strip()
+        if nowy_dzial == "" or len(nowy_dzial) > 64:
+            raise HTTPException(status_code=400, detail="Podaj poprawną nazwę działu (1-64 znaki).")
+
+    try:
+        zaktualizowany = store.update_user(
+            user_id=user_id,
+            email=nowy_email,
+            full_name=nowe_imie,
+            role=nowa_rola,
+            department=nowy_dzial,
+            password_hash=nowy_hash,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
     if zaktualizowany is None:
         raise HTTPException(status_code=404, detail="Nie znaleziono użytkownika.")
     return zaktualizowany
