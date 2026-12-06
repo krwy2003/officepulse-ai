@@ -2,6 +2,8 @@
 
 Lokalny asystent AI (RAG) pomagający firmom Tech/IT oraz nowoczesnym biurom w zarządzaniu wiedzą, onboardingiem oraz redukcją powtarzalnych zgłoszeń do HR/IT.
 
+> Szczegółowy opis struktury plików, podziału na moduły oraz diagramy blokowe/UML/ERD znajdują się w pliku [ARCHITECTURE.md](ARCHITECTURE.md) (wraz z grafiką [docs/architecture-diagram.svg](docs/architecture-diagram.svg)).
+
 ## Architektura i moduły (Docker Compose)
 - **Frontend (`frontend`)**: React + TypeScript + Vite (serwowany przez Nginx w kontenerze) — czat z asystentem, zarządzanie bazą wiedzy, system ticketów oraz podgląd statusu modułów.
 - **Backend (`backend`)**: FastAPI (Python) — REST API + WebSocket (`/ws/chat`), chunking dokumentów (`.md`, `.txt`, `.pdf`), generowanie osadzeń wektorowych i pipeline RAG.

@@ -13,6 +13,7 @@ env/
 node_modules/
 frontend/dist/
 frontend/.vite/
+*.tsbuildinfo
 npm-debug.log*
 
 # Environment & IDE

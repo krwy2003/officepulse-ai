@@ -1,0 +1,172 @@
+import { FormEvent, useState } from 'react'
+import { API_BASE, buildAuthHeaders } from '../../api/client'
+import { UserInfo } from '../../types'
+import { UserModal } from './UserModal'
+
+interface UsersSectionProps {
+  token: string
+  currentUser: UserInfo
+  users: UserInfo[]
+  onRefresh: () => Promise<void>
+}
+
+export function UsersSection({ token, currentUser, users, onRefresh }: UsersSectionProps) {
+  const [modalMode, setModalMode] = useState<'create' | 'edit' | null>(null)
+  const [editingUserId, setEditingUserId] = useState<string | null>(null)
+  const [username, setUsername] = useState('')
+  const [fullName, setFullName] = useState('')
+  const [email, setEmail] = useState('')
+  const [department, setDepartment] = useState('Engineering')
+  const [role, setRole] = useState<'employee' | 'admin'>('employee')
+  const [password, setPassword] = useState('')
+  const [error, setError] = useState('')
+
+  const openCreateModal = () => {
+    setModalMode('create')
+    setEditingUserId(null)
+    setUsername('')
+    setFullName('')
+    setEmail('')
+    setDepartment('Engineering')
+    setRole('employee')
+    setPassword('')
+    setError('')
+  }
+
+  const openEditModal = (u: UserInfo) => {
+    setModalMode('edit')
+    setEditingUserId(u.id)
+    setUsername(u.username)
+    setFullName(u.full_name)
+    setEmail(u.email || '')
+    setDepartment(u.department)
+    setRole(u.role)
+    setPassword('')
+    setError('')
+  }
+
+  const handleSaveModal = async (e: FormEvent) => {
+    e.preventDefault()
+    setError('')
+    if (modalMode === 'create') {
+      const res = await fetch(`${API_BASE}/users`, {
+        method: 'POST',
+        headers: buildAuthHeaders(token, { 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          username,
+          full_name: fullName,
+          email,
+          department,
+          role,
+          password,
+        }),
+      })
+      const data = await res.json()
+      if (!res.ok) {
+        setError(data.detail || 'Błąd tworzenia użytkownika.')
+        return
+      }
+      setModalMode(null)
+      await onRefresh()
+    } else if (modalMode === 'edit' && editingUserId) {
+      const payload: Record<string, string> = {
+        full_name: fullName,
+        email,
+        department,
+        role,
+      }
+      if (password.trim()) payload.password = password.trim()
+      const res = await fetch(`${API_BASE}/users/${editingUserId}`, {
+        method: 'PUT',
+        headers: buildAuthHeaders(token, { 'Content-Type': 'application/json' }),
+        body: JSON.stringify(payload),
+      })
+      const data = await res.json()
+      if (!res.ok) {
+        setError(data.detail || 'Błąd edycji użytkownika.')
+        return
+      }
+      setModalMode(null)
+      await onRefresh()
+    }
+  }
+
+  const handleDeleteUser = async (u: UserInfo) => {
+    if (!window.confirm(`Usunąć konto "${u.username}"?`)) return
+    const res = await fetch(`${API_BASE}/users/${u.id}`, {
+      method: 'DELETE',
+      headers: buildAuthHeaders(token),
+    })
+    if (res.ok) await onRefresh()
+  }
+
+  return (
+    <div className="content">
+      <div className="section-box">
+        <div className="section-header">
+          <h3>Użytkownicy ({users.length})</h3>
+          <button className="btn sm" onClick={openCreateModal}>
+            Dodaj użytkownika
+          </button>
+        </div>
+
+        <table className="table">
+          <thead>
+            <tr>
+              <th>Login</th>
+              <th>Imię i nazwisko</th>
+              <th>E-mail</th>
+              <th>Dział</th>
+              <th>Rola</th>
+              <th>Akcje</th>
+            </tr>
+          </thead>
+          <tbody>
+            {users.map((u) => (
+              <tr key={u.id}>
+                <td>{u.username}</td>
+                <td>{u.full_name}</td>
+                <td>{u.email || '—'}</td>
+                <td>{u.department}</td>
+                <td>{u.role}</td>
+                <td>
+                  <div className="actions-row">
+                    <button className="btn secondary sm" onClick={() => openEditModal(u)}>
+                      Edytuj
+                    </button>
+                    {u.username.toLowerCase() !== currentUser.username.toLowerCase() && (
+                      <button className="btn secondary sm" onClick={() => void handleDeleteUser(u)}>
+                        Usuń
+                      </button>
+                    )}
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      {modalMode && (
+        <UserModal
+          mode={modalMode}
+          username={username}
+          fullName={fullName}
+          email={email}
+          department={department}
+          role={role}
+          password={password}
+          error={error}
+          onChangeUsername={setUsername}
+          onChangeFullName={setFullName}
+          onChangeEmail={setEmail}
+          onChangeDepartment={setDepartment}
+          onChangeRole={setRole}
+          onChangePassword={setPassword}
+          onSave={(e) => void handleSaveModal(e)}
+          onClose={() => setModalMode(null)}
+        />
+      )}
+    </div>
+  )
+}

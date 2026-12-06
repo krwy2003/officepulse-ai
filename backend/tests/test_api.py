@@ -97,6 +97,13 @@ async def _run_all_checks():
         assert update_doc.status_code == 200
         assert update_doc.json()["title"] == "Procedura VPN WireGuard v2"
 
+        # Verify dynamic random chat suggestions from documents & tickets
+        sugg_resp = await client.get("/chat/suggestions?limit=4", headers=emp_headers)
+        assert sugg_resp.status_code == 200
+        suggestions = sugg_resp.json()
+        assert isinstance(suggestions, list)
+        assert 1 <= len(suggestions) <= 4
+
         # Verify RAG chat finds updated document
         chat_resp = await client.post(
             "/chat",
