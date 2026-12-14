@@ -1,11 +1,14 @@
 import { FormEvent, useState } from 'react'
 import { API_BASE, buildAuthHeaders } from '../../api/client'
-import { ChatMessage, UserInfo } from '../../types'
+import { ChatMessage, DOCUMENT_CATEGORIES, UserInfo } from '../../types'
 
 interface ChatSectionProps {
   token: string
   user: UserInfo
   sessionId: string
+  category: string
+  onChangeCategory: (nextCategory: string) => void
+  onResetSession: () => void
   messages: ChatMessage[]
   onAddMessage: (msg: ChatMessage) => void
   suggestedPrompts: string[]
@@ -15,11 +18,14 @@ interface ChatSectionProps {
   onUnauthorized: () => void
 }
 
-// widok czatu z asystentem AI oraz losowymi propozycjami pytan
+// widok czatu z asystentem AI: pamiec rozmowy (multi-turn), filtr kategorii oraz losowe propozycje
 export function ChatSection({
   token,
   user,
   sessionId,
+  category,
+  onChangeCategory,
+  onResetSession,
   messages,
   onAddMessage,
   suggestedPrompts,
@@ -31,9 +37,9 @@ export function ChatSection({
   const [query, setQuery] = useState('')
   const [sending, setSending] = useState(false)
 
-  // wysylamy pytanie uzytkownika do endpointu /api/chat i dopisujemy odpowiedz do listy
+  // wysylamy pytanie uzytkownika do /api/chat razem z wybranym filtrem kategorii
   const sendChat = async (tekstPytania: string) => {
-    const czystePytanie = tekstPytanieStrip(tekstPytania)
+    const czystePytanie = tekstPytania.trim()
     if (czystePytanie === '' || sending) {
       return
     }
@@ -48,10 +54,18 @@ export function ChatSection({
     setSending(true)
 
     try {
+      const payload: Record<string, string> = {
+        query: czystePytanie,
+        session_id: sessionId,
+      }
+      if (category !== 'all') {
+        payload.category = category
+      }
+
       const res = await fetch(`${API_BASE}/chat`, {
         method: 'POST',
         headers: buildAuthHeaders(token, { 'Content-Type': 'application/json' }),
-        body: JSON.stringify({ query: czystePytanie, session_id: sessionId }),
+        body: JSON.stringify(payload),
       })
 
       if (res.status === 401) {
@@ -78,7 +92,6 @@ export function ChatSection({
         support_suggestion: data.support_suggestion,
         originalQuery: czystePytanie,
       })
-      // po otrzymaniu odpowiedzi odswiezamy dane w aplikacji (np. licznik logow zapytan)
       onAfterChat()
     } catch {
       onAddMessage({
@@ -89,10 +102,6 @@ export function ChatSection({
     } finally {
       setSending(false)
     }
-  }
-
-  const tekstPytanieStrip = (tekst: string) => {
-    return tekst.trim()
   }
 
   const handleFormSubmit = (e: FormEvent) => {
@@ -127,6 +136,31 @@ export function ChatSection({
   return (
     <>
       <div className="content">
+        {/* pasek wyboru kategorii dokumentow dla wyszukiwania RAG oraz resetu kontekstu rozmowy */}
+        <div className="chat-controls">
+          <div className="actions-row">
+            <span className="field-label" style={{ marginBottom: 0 }}>
+              Dział / kategoria dokumentów:
+            </span>
+            <select
+              className="select"
+              style={{ width: 190 }}
+              value={category}
+              onChange={(e) => onChangeCategory(e.target.value)}
+            >
+              <option value="all">Wszystkie kategorie</option>
+              {DOCUMENT_CATEGORIES.map((kat) => (
+                <option key={kat} value={kat}>
+                  {kat}
+                </option>
+              ))}
+            </select>
+          </div>
+          <button type="button" className="btn secondary sm" onClick={onResetSession}>
+            Nowa rozmowa
+          </button>
+        </div>
+
         {/* losowe propozycje pytan wygenerowane z bazy wiedzy i zgloszen */}
         {suggestedPrompts.length > 0 && (
           <div className="chips">
@@ -141,7 +175,7 @@ export function ChatSection({
           </div>
         )}
 
-        {/* lista wiadomosci w obecnej rozmowie */}
+        {/* lista wiadomosci w obecnej rozmowie (z pamiecia kontekstu po stronie modelu) */}
         <div className="messages">
           {messages.map((m) => (
             <div key={m.id} className={m.role === 'user' ? 'msg user' : 'msg assistant'}>
@@ -155,7 +189,8 @@ export function ChatSection({
                   <div>Źródła:</div>
                   {m.sources.map((s) => (
                     <div key={s.chunk_id}>
-                      {s.document_title} ({s.source_path}) — {Math.round(s.similarity * 100)}%
+                      [{s.category || 'Ogólne'}] {s.document_title} ({s.source_path}) —{' '}
+                      {Math.round(s.similarity * 100)}%
                     </div>
                   ))}
                 </div>
@@ -184,7 +219,7 @@ export function ChatSection({
       <form className="chat-form" onSubmit={handleFormSubmit}>
         <input
           className="input"
-          placeholder="Wpisz pytanie..."
+          placeholder="Wpisz pytanie (asystent pamięta poprzednie wiadomości z tej rozmowy)..."
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />

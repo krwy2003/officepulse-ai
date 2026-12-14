@@ -4,7 +4,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
-from app.routers import auth, chat, documents, logs, system, tickets, users
+from app.routers import auth, chat, documents, logs, system, team_chat, tickets, users
 from app.services.seeder import seed_initial_documents
 
 
@@ -38,4 +38,5 @@ app.include_router(users.router)
 app.include_router(chat.router)
 app.include_router(documents.router)
 app.include_router(tickets.router)
+app.include_router(team_chat.router)
 app.include_router(logs.router)

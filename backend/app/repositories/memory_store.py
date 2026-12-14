@@ -10,7 +10,10 @@ from app.schemas import (
     DocumentInfo,
     QueryLogInfo,
     SourceChunk,
+    TeamMessageInfo,
+    TicketCommentInfo,
     TicketInfo,
+    UnreadSummary,
     UserInfo,
 )
 from app.services.auth import hash_password
@@ -107,9 +110,11 @@ class InMemoryStore:
         ]
 
         # startowe zgloszenia w systemie
+        pierwsze_id_ticketu = str(uuid.uuid4())
+        drugie_id_ticketu = str(uuid.uuid4())
         self.tickets = [
             {
-                "id": str(uuid.uuid4()),
+                "id": pierwsze_id_ticketu,
                 "session_id": "seed-sess-1",
                 "title": "Brak dostępu do nowego repozytorium GitLab dla projektu Phoenix",
                 "description": "Nowy pracownik nie ma uprawnień do grupy gitlab.internal/phoenix.",
@@ -120,7 +125,7 @@ class InMemoryStore:
                 "created_at": teraz,
             },
             {
-                "id": str(uuid.uuid4()),
+                "id": drugie_id_ticketu,
                 "session_id": "seed-sess-2",
                 "title": "Prośba o dokumentację konfiguracji VPN na Linux (Ubuntu 24.04)",
                 "description": "W bazie wiedzy jest instrukcja dla Windows/macOS, brakuje sekcji dla Ubuntu.",
@@ -142,6 +147,47 @@ class InMemoryStore:
                 "created_at": teraz,
             },
         ]
+
+        # startowy komentarz pod jednym ze zgloszen
+        self.ticket_comments = [
+            {
+                "id": str(uuid.uuid4()),
+                "ticket_id": drugie_id_ticketu,
+                "author_username": "admin",
+                "author_name": "Krystian Wychowaniec",
+                "author_role": "admin",
+                "content": "Przyjęte do realizacji — przygotowujemy instrukcję konfiguracji WireGuard dla Ubuntu 24.04.",
+                "created_at": teraz,
+            }
+        ]
+
+        # startowe wiadomosci na czacie miedzy pracownikami
+        self.team_messages = [
+            {
+                "id": str(uuid.uuid4()),
+                "channel": "ogólny",
+                "sender_username": "admin",
+                "sender_name": "Krystian Wychowaniec",
+                "recipient_username": None,
+                "content": "Witamy na firmowym komunikatorze OfficePulse! Tutaj możecie pisać na kanałach działowych lub wysyłać wiadomości prywatne.",
+                "is_read": False,
+                "read_at": None,
+                "created_at": teraz,
+            },
+            {
+                "id": str(uuid.uuid4()),
+                "channel": "DevOps",
+                "sender_username": "pracownik",
+                "sender_name": "Anna Nowak",
+                "recipient_username": None,
+                "content": "Czy klaster staging-k8s ma dzisiaj planowane okno serwisowe?",
+                "is_read": False,
+                "read_at": None,
+                "created_at": teraz,
+            },
+        ]
+        # slownik odczytow wiadomosci: message_id -> {reader_username: czas_odczytu}
+        self.team_message_reads: dict[str, dict[str, datetime]] = {}
 
     def ensure_schema_and_seed(self) -> None:
         return
@@ -258,6 +304,7 @@ class InMemoryStore:
             title=d["title"],
             filename=d["filename"],
             author=d["author"],
+            category=d.get("category", "Ogólne"),
             source_path=d["source_path"],
             content_type=d["content_type"],
             status=d["status"],
@@ -276,6 +323,7 @@ class InMemoryStore:
         content_type: str,
         raw_content: str,
         chunks_with_embeddings: list[tuple[str, list[float]]],
+        category: str = "Ogólne",
     ) -> DocumentInfo:
         teraz = datetime.now(timezone.utc)
         doc_id = str(uuid.uuid4())
@@ -284,6 +332,7 @@ class InMemoryStore:
             "title": title,
             "filename": filename,
             "author": author,
+            "category": category,
             "source_path": source_path,
             "content_type": content_type,
             "raw_content": raw_content,
@@ -303,17 +352,25 @@ class InMemoryStore:
                     "chunk_index": indeks,
                     "content": tresc,
                     "embedding": wektor,
-                    "metadata": {"title": title, "author": author, "source_path": source_path},
+                    "metadata": {
+                        "title": title,
+                        "author": author,
+                        "category": category,
+                        "source_path": source_path,
+                    },
                 }
             )
             indeks += 1
 
         return self._zamien_na_doc_info(dok)
 
-    def list_documents(self) -> list[DocumentInfo]:
+    def list_documents(self, category: Optional[str] = None) -> list[DocumentInfo]:
         posortowane = sorted(self.documents.values(), key=lambda d: d["updated_at"], reverse=True)
         wynik = []
         for d in posortowane:
+            if category is not None and category != "" and category.lower() != "all":
+                if d.get("category", "Ogólne").lower() != category.lower():
+                    continue
             wynik.append(self._zamien_na_doc_info(d))
         return wynik
 
@@ -351,6 +408,7 @@ class InMemoryStore:
         author: Optional[str],
         raw_content: Optional[str],
         chunks_with_embeddings: Optional[list[tuple[str, list[float]]]],
+        category: Optional[str] = None,
     ) -> Optional[DocumentInfo]:
         d = self.documents.get(doc_id)
         if d is None:
@@ -360,6 +418,8 @@ class InMemoryStore:
             d["title"] = title
         if author is not None:
             d["author"] = author
+        if category is not None:
+            d["category"] = category
 
         if raw_content is not None and chunks_with_embeddings is not None:
             d["raw_content"] = raw_content
@@ -384,6 +444,7 @@ class InMemoryStore:
                         "metadata": {
                             "title": d["title"],
                             "author": d["author"],
+                            "category": d.get("category", "Ogólne"),
                             "source_path": d["source_path"],
                         },
                     }
@@ -405,10 +466,16 @@ class InMemoryStore:
         self.chunks = pozostale
         return True
 
-    # wyszukiwanie najbardziej podobnych fragmentow do wektora pytania
-    def search_chunks(self, query_embedding: list[float], top_k: int) -> list[SourceChunk]:
+    # wyszukiwanie najbardziej podobnych fragmentow do wektora pytania (opcjonalnie w jednej kategorii)
+    def search_chunks(
+        self, query_embedding: list[float], top_k: int, category: Optional[str] = None
+    ) -> list[SourceChunk]:
         ocenione = []
         for ch in self.chunks:
+            dok = self.documents.get(ch["document_id"], {})
+            if category is not None and category != "" and category.lower() != "all":
+                if dok.get("category", "Ogólne").lower() != category.lower():
+                    continue
             podobienstwo = _podobienstwo_cosinusowe(query_embedding, ch["embedding"])
             ocenione.append((podobienstwo, ch))
 
@@ -424,6 +491,7 @@ class InMemoryStore:
                     document_title=dok.get("title", "Nieznany dokument"),
                     source_path=dok.get("source_path", ""),
                     author=dok.get("author", "System"),
+                    category=dok.get("category", "Ogólne"),
                     similarity=round(float(podobienstwo), 4),
                     content=ch["content"],
                 )
@@ -540,16 +608,24 @@ class InMemoryStore:
         self.tickets.append(zgloszenie)
         return TicketInfo(**zgloszenie)
 
+    # pomocnicza metoda liczaca komentarze dla wybranego zgloszenia
+    def _policz_komentarze(self, ticket_id: str) -> int:
+        ile = 0
+        for kom in self.ticket_comments:
+            if kom["ticket_id"] == ticket_id:
+                ile += 1
+        return ile
+
     def list_tickets(self) -> list[TicketInfo]:
         wynik = []
         for t in reversed(self.tickets):
-            wynik.append(TicketInfo(**t))
+            wynik.append(TicketInfo(**t, comment_count=self._policz_komentarze(t["id"])))
         return wynik
 
     def get_ticket(self, ticket_id: str) -> Optional[TicketInfo]:
         for t in self.tickets:
             if t["id"] == ticket_id:
-                return TicketInfo(**t)
+                return TicketInfo(**t, comment_count=self._policz_komentarze(t["id"]))
         return None
 
     def update_ticket(
@@ -573,7 +649,7 @@ class InMemoryStore:
                     t["priority"] = priority
                 if status is not None:
                     t["status"] = status
-                return TicketInfo(**t)
+                return TicketInfo(**t, comment_count=self._policz_komentarze(t["id"]))
         return None
 
     def delete_ticket(self, ticket_id: str) -> bool:
@@ -585,4 +661,221 @@ class InMemoryStore:
             else:
                 nowa_lista.append(t)
         self.tickets = nowa_lista
+        if usunieto:
+            pozostale_kom = []
+            for kom in self.ticket_comments:
+                if kom["ticket_id"] != ticket_id:
+                    pozostale_kom.append(kom)
+            self.ticket_comments = pozostale_kom
+        return usunieto
+
+    # komentarze / watek pod zgloszeniem
+    def list_ticket_comments(self, ticket_id: str) -> list[TicketCommentInfo]:
+        wynik = []
+        for kom in self.ticket_comments:
+            if kom["ticket_id"] == ticket_id:
+                wynik.append(TicketCommentInfo(**kom))
+        return wynik
+
+    def get_ticket_comment(self, comment_id: str) -> Optional[TicketCommentInfo]:
+        for kom in self.ticket_comments:
+            if kom["id"] == comment_id:
+                return TicketCommentInfo(**kom)
+        return None
+
+    def add_ticket_comment(
+        self,
+        ticket_id: str,
+        author_username: str,
+        author_name: str,
+        author_role: str,
+        content: str,
+    ) -> TicketCommentInfo:
+        nowy = {
+            "id": str(uuid.uuid4()),
+            "ticket_id": ticket_id,
+            "author_username": author_username,
+            "author_name": author_name,
+            "author_role": author_role,
+            "content": content,
+            "created_at": datetime.now(timezone.utc),
+        }
+        self.ticket_comments.append(nowy)
+        return TicketCommentInfo(**nowy)
+
+    def delete_ticket_comment(self, comment_id: str) -> bool:
+        nowa_lista = []
+        usunieto = False
+        for kom in self.ticket_comments:
+            if kom["id"] == comment_id:
+                usunieto = True
+            else:
+                nowa_lista.append(kom)
+        self.ticket_comments = nowa_lista
+        return usunieto
+
+    # pomocnicza metoda budujaca TeamMessageInfo razem ze statusem odczytania (Sent / Seen)
+    def _zbuduj_team_message(self, msg: dict[str, Any]) -> TeamMessageInfo:
+        odczyty = self.team_message_reads.get(msg["id"], {})
+        seen_by = []
+        ostatni_odczyt = msg.get("read_at")
+        for czytelnik, czas in odczyty.items():
+            if czytelnik.lower() != msg["sender_username"].lower():
+                seen_by.append(czytelnik)
+                if ostatni_odczyt is None or czas > ostatni_odczyt:
+                    ostatni_odczyt = czas
+        seen_by.sort()
+        czy_odczytane = bool(msg.get("is_read", False)) or len(seen_by) > 0
+        return TeamMessageInfo(
+            id=msg["id"],
+            channel=msg["channel"],
+            sender_username=msg["sender_username"],
+            sender_name=msg["sender_name"],
+            recipient_username=msg["recipient_username"],
+            content=msg["content"],
+            is_read=czy_odczytane,
+            read_at=ostatni_odczyt if czy_odczytane else None,
+            seen_by=seen_by,
+            created_at=msg["created_at"],
+        )
+
+    # system komunikacji miedzy pracownikami (kanaly zespolowe i wiadomosci prywatne)
+    def list_team_messages(
+        self,
+        channel: Optional[str] = None,
+        direct_with: Optional[str] = None,
+        current_username: Optional[str] = None,
+        limit: int = 100,
+    ) -> list[TeamMessageInfo]:
+        wynik = []
+        for msg in self.team_messages:
+            if direct_with is not None and direct_with != "" and current_username is not None:
+                # rozmowa prywatna 1 na 1 miedzy current_username i direct_with
+                nadawca = msg["sender_username"].lower()
+                odbiorca = (msg["recipient_username"] or "").lower()
+                ja = current_username.lower()
+                drugi = direct_with.lower()
+                if (nadawca == ja and odbiorca == drugi) or (nadawca == drugi and odbiorca == ja):
+                    wynik.append(self._zbuduj_team_message(msg))
+            else:
+                # wiadomosci grupowe na wybranym kanale
+                docelowy_kanal = (channel or "ogólny").lower()
+                if msg["recipient_username"] is None and msg["channel"].lower() == docelowy_kanal:
+                    wynik.append(self._zbuduj_team_message(msg))
+        return wynik[-limit:]
+
+    def get_team_message(self, message_id: str) -> Optional[TeamMessageInfo]:
+        for msg in self.team_messages:
+            if msg["id"] == message_id:
+                return self._zbuduj_team_message(msg)
+        return None
+
+    def create_team_message(
+        self,
+        channel: str,
+        sender_username: str,
+        sender_name: str,
+        content: str,
+        recipient_username: Optional[str] = None,
+    ) -> TeamMessageInfo:
+        nowa = {
+            "id": str(uuid.uuid4()),
+            "channel": channel,
+            "sender_username": sender_username,
+            "sender_name": sender_name,
+            "recipient_username": recipient_username,
+            "content": content,
+            "is_read": False,
+            "read_at": None,
+            "created_at": datetime.now(timezone.utc),
+        }
+        self.team_messages.append(nowa)
+        return self._zbuduj_team_message(nowa)
+
+    def mark_team_messages_read(
+        self,
+        reader_username: str,
+        channel: Optional[str] = None,
+        direct_with: Optional[str] = None,
+    ) -> int:
+        teraz = datetime.now(timezone.utc)
+        ja = reader_username.lower()
+        oznaczono = 0
+
+        for msg in self.team_messages:
+            if msg["sender_username"].lower() == ja:
+                continue
+
+            pasuje = False
+            if direct_with is not None and direct_with != "":
+                odbiorca = (msg["recipient_username"] or "").lower()
+                if msg["sender_username"].lower() == direct_with.lower() and odbiorca == ja:
+                    pasuje = True
+            else:
+                docelowy_kanal = (channel or "ogólny").lower()
+                if msg["recipient_username"] is None and msg["channel"].lower() == docelowy_kanal:
+                    pasuje = True
+
+            if not pasuje:
+                continue
+
+            odczyty = self.team_message_reads.setdefault(msg["id"], {})
+            juz_odczytal = any(k.lower() == ja for k in odczyty.keys())
+            if not juz_odczytal:
+                odczyty[reader_username] = teraz
+                oznaczono += 1
+
+            if msg["recipient_username"] is not None and not msg.get("is_read", False):
+                msg["is_read"] = True
+                msg["read_at"] = teraz
+
+        return oznaczono
+
+    def get_unread_team_summary(self, username: str) -> UnreadSummary:
+        ja = username.lower()
+        direct_unread: dict[str, int] = {}
+        channel_unread: dict[str, int] = {}
+        nieprzeczytane: list[TeamMessageInfo] = []
+
+        for msg in self.team_messages:
+            if msg["sender_username"].lower() == ja:
+                continue
+
+            odczyty = self.team_message_reads.get(msg["id"], {})
+            juz_odczytal = any(k.lower() == ja for k in odczyty.keys())
+
+            if msg["recipient_username"] is not None:
+                if msg["recipient_username"].lower() != ja:
+                    continue
+                if msg.get("is_read", False) or juz_odczytal:
+                    continue
+                nadawca = msg["sender_username"]
+                direct_unread[nadawca] = direct_unread.get(nadawca, 0) + 1
+                nieprzeczytane.append(self._zbuduj_team_message(msg))
+            else:
+                if juz_odczytal:
+                    continue
+                kanal = msg["channel"]
+                channel_unread[kanal] = channel_unread.get(kanal, 0) + 1
+                nieprzeczytane.append(self._zbuduj_team_message(msg))
+
+        najnowsze = list(reversed(nieprzeczytane))[:5]
+        return UnreadSummary(
+            total_unread=len(nieprzeczytane),
+            direct_unread=direct_unread,
+            channel_unread=channel_unread,
+            latest_messages=najnowsze,
+        )
+
+    def delete_team_message(self, message_id: str) -> bool:
+        nowa_lista = []
+        usunieto = False
+        for msg in self.team_messages:
+            if msg["id"] == message_id:
+                usunieto = True
+            else:
+                nowa_lista.append(msg)
+        self.team_messages = nowa_lista
+        if usunieto:
+            self.team_message_reads.pop(message_id, None)
         return usunieto

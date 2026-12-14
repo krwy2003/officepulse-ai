@@ -1,13 +1,14 @@
+from typing import Optional
 import re
 import httpx
 
 from app.config import settings
-from app.schemas.chat import SourceChunk, SupportSuggestion
+from app.schemas.chat import ChatMessageInfo, SourceChunk, SupportSuggestion
 
 # instrukcja dla modelu Ollama gdy korzysta z kontekstu z bazy wiedzy (bez cytowania calych plikow)
 INSTRUKCJA_SYSTEMOWA_Z_BAZA = (
     "Jesteś inteligentnym asystentem AI o nazwie OfficePulse AI w firmie IT. "
-    "Przeanalizuj pytanie użytkownika oraz podane niżej materiały pomocnicze z bazy wiedzy i systemu. "
+    "Przeanalizuj historię rozmowy, bieżące pytanie użytkownika oraz podane niżej materiały pomocnicze z bazy wiedzy i systemu. "
     "Udziel własnej, naturalnej, krótkiej i konkretnej odpowiedzi po polsku bezpośrednio na zadane pytanie. "
     "WAŻNE: Nie cytuj i nie wklejaj całych dokumentów ani surowych nagłówków Markdown — "
     "wyciągnij najważniejsze informacje i opisz je własnymi słowami w kilku zdaniach. "
@@ -17,7 +18,7 @@ INSTRUKCJA_SYSTEMOWA_Z_BAZA = (
 # instrukcja dla modelu Ollama gdy uzytkownik zadaje pytanie spoza plikow w bazie wiedzy
 INSTRUKCJA_SYSTEMOWA_OGOLNA = (
     "Jesteś inteligentnym asystentem AI o nazwie OfficePulse AI wspierającym pracowników firmy IT. "
-    "Przeanalizuj dokładnie prompt użytkownika i odpowiedz na jego pytanie samodzielnie, "
+    "Uwzględnij poprzednie wiadomości w rozmowie, przeanalizuj dokładnie prompt użytkownika i odpowiedz na jego pytanie samodzielnie, "
     "korzystając ze swojej wiedzy. Pisz pomocnie, zwięźle, konkretnie i po polsku."
 )
 
@@ -155,10 +156,22 @@ def _zbuduj_zwiezly_fallback(query: str, chunks: list[SourceChunk]) -> str:
     return f"Według źródła „{pierwszy.document_title}”: {skrot}"
 
 
-# wysylamy prompt do lokalnego modelu Ollama, aby przeanalizowal pytanie i odpowiedzial wlasnymi slowami
-async def generate_answer(query: str, chunks: list[SourceChunk]) -> tuple[str, str]:
+# wysylamy prompt oraz historie poprzednich wiadomosci do lokalnego modelu Ollama (Multi-turn chat)
+async def generate_answer(
+    query: str,
+    chunks: list[SourceChunk],
+    history: Optional[list[ChatMessageInfo]] = None,
+) -> tuple[str, str]:
     prompt_uzytkownika = build_rag_prompt(query, chunks)
     instrukcja = INSTRUKCJA_SYSTEMOWA_Z_BAZA if len(chunks) > 0 else INSTRUKCJA_SYSTEMOWA_OGOLNA
+
+    # budujemy liste wiadomosci: najpierw instrukcja systemowa, potem historia rozmowy, na koncu biezace pytanie
+    wiadomosci_llm = [{"role": "system", "content": instrukcja}]
+    if history is not None:
+        for stara in history[-6:]:
+            if stara.role in ["user", "assistant"] and stara.content.strip() != "":
+                wiadomosci_llm.append({"role": stara.role, "content": stara.content})
+    wiadomosci_llm.append({"role": "user", "content": prompt_uzytkownika})
 
     if settings.ollama_base_url and settings.ollama_base_url.lower() != "disabled":
         try:
@@ -170,10 +183,7 @@ async def generate_answer(query: str, chunks: list[SourceChunk]) -> tuple[str, s
                     f"{settings.ollama_base_url}/api/chat",
                     json={
                         "model": aktywny_model,
-                        "messages": [
-                            {"role": "system", "content": instrukcja},
-                            {"role": "user", "content": prompt_uzytkownika},
-                        ],
+                        "messages": wiadomosci_llm,
                         "options": {
                             "temperature": 0.3,
                             "num_predict": 350,

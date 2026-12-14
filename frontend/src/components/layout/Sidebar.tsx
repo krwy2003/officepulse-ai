@@ -8,6 +8,7 @@ interface SidebarProps {
     tickets: number
     users: number
     logs: number
+    unreadTeamMessages: number
   }
   onSelectTab: (tab: Tab) => void
   onLogout: () => void
@@ -28,7 +29,16 @@ export function Sidebar({ user, tab, counts, onSelectTab, onLogout }: SidebarPro
 
       <nav className="nav">
         <button className={tab === 'chat' ? 'nav-btn active' : 'nav-btn'} onClick={() => onSelectTab('chat')}>
-          Czat
+          Czat AI
+        </button>
+        <button
+          className={tab === 'team_chat' ? 'nav-btn active' : 'nav-btn'}
+          onClick={() => onSelectTab('team_chat')}
+        >
+          Czat zespołu
+          {counts.unreadTeamMessages > 0 && (
+            <span className="unread-badge">{counts.unreadTeamMessages}</span>
+          )}
         </button>
         <button
           className={tab === 'documents' ? 'nav-btn active' : 'nav-btn'}

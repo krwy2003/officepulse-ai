@@ -2,7 +2,14 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from app.dependencies import store
 from app.schemas.auth import UserInfo
-from app.schemas.tickets import TicketCreate, TicketInfo, TicketStatusUpdate, TicketUpdate
+from app.schemas.tickets import (
+    TicketCommentCreate,
+    TicketCommentInfo,
+    TicketCreate,
+    TicketInfo,
+    TicketStatusUpdate,
+    TicketUpdate,
+)
 from app.services.auth import get_current_user, require_content_manager
 
 router = APIRouter(prefix="/tickets", tags=["Tickets CRUD"])
@@ -105,3 +112,56 @@ async def delete_ticket(ticket_id: str, current_user: UserInfo = Depends(get_cur
 
     store.delete_ticket(ticket_id)
     return {"message": "Zgłoszenie zostało usunięte."}
+
+
+# pobranie komentarzy (watku) pod wybranym zgloszeniem
+@router.get("/{ticket_id}/comments", response_model=list[TicketCommentInfo])
+async def list_ticket_comments(
+    ticket_id: str, current_user: UserInfo = Depends(get_current_user)
+) -> list[TicketCommentInfo]:
+    istniejace = store.get_ticket(ticket_id)
+    if istniejace is None:
+        raise HTTPException(status_code=404, detail="Nie znaleziono zgłoszenia.")
+    return store.list_ticket_comments(ticket_id)
+
+
+# dodanie nowego komentarza w watku pod zgloszeniem
+@router.post("/{ticket_id}/comments", response_model=TicketCommentInfo, status_code=201)
+async def add_ticket_comment(
+    ticket_id: str,
+    payload: TicketCommentCreate,
+    current_user: UserInfo = Depends(get_current_user),
+) -> TicketCommentInfo:
+    istniejace = store.get_ticket(ticket_id)
+    if istniejace is None:
+        raise HTTPException(status_code=404, detail="Nie znaleziono zgłoszenia.")
+
+    tresc = payload.content.strip()
+    if tresc == "":
+        raise HTTPException(status_code=400, detail="Treść komentarza nie może być pusta.")
+
+    return store.add_ticket_comment(
+        ticket_id=ticket_id,
+        author_username=current_user.username,
+        author_name=current_user.full_name,
+        author_role=current_user.role,
+        content=tresc,
+    )
+
+
+# usuniecie komentarza (autor moze usunac swoj komentarz, a admin/HR dowolny)
+@router.delete("/{ticket_id}/comments/{comment_id}")
+async def delete_ticket_comment(
+    ticket_id: str,
+    comment_id: str,
+    current_user: UserInfo = Depends(get_current_user),
+) -> dict[str, str]:
+    komentarz = store.get_ticket_comment(comment_id)
+    if komentarz is None or komentarz.ticket_id != ticket_id:
+        raise HTTPException(status_code=404, detail="Nie znaleziono komentarza.")
+
+    if current_user.role not in ["admin", "hr"] and komentarz.author_username.lower() != current_user.username.lower():
+        raise HTTPException(status_code=403, detail="Możesz usunąć tylko własny komentarz.")
+
+    store.delete_ticket_comment(comment_id)
+    return {"message": "Komentarz został usunięty."}

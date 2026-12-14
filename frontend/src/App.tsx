@@ -6,6 +6,7 @@ import { AuthScreen } from './features/auth/AuthScreen'
 import { ChatSection } from './features/chat/ChatSection'
 import { DocumentsSection } from './features/documents/DocumentsSection'
 import { LogsSection } from './features/logs/LogsSection'
+import { TeamChatSection } from './features/team_chat/TeamChatSection'
 import { TicketsSection } from './features/tickets/TicketsSection'
 import { UsersSection } from './features/users/UsersSection'
 import {
@@ -13,8 +14,10 @@ import {
   DocumentInfo,
   QueryLogInfo,
   Tab,
+  TeamChatTarget,
   Theme,
   TicketInfo,
+  UnreadSummary,
   UserInfo,
 } from './types'
 
@@ -45,7 +48,8 @@ export default function App() {
 
   // aktywna zakladka i historia biezacej rozmowy na czacie
   const [tab, setTab] = useState<Tab>('chat')
-  const [sessionId] = useState(() => 'sess-' + Math.random().toString(36).slice(2, 10))
+  const [sessionId, setSessionId] = useState(() => 'sess-' + Math.random().toString(36).slice(2, 10))
+  const [chatCategory, setChatCategory] = useState<string>('all')
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       id: 'welcome',
@@ -61,6 +65,14 @@ export default function App() {
   const [tickets, setTickets] = useState<TicketInfo[]>([])
   const [usersList, setUsersList] = useState<UserInfo[]>([])
   const [logs, setLogs] = useState<QueryLogInfo[]>([])
+  const [unreadTeam, setUnreadTeam] = useState<UnreadSummary>({
+    total_unread: 0,
+    direct_unread: {},
+    channel_unread: {},
+    latest_messages: [],
+  })
+  const [dismissedNotifId, setDismissedNotifId] = useState<string | null>(null)
+  const [teamChatTarget, setTeamChatTarget] = useState<TeamChatTarget | null>(null)
 
   const logout = () => {
     localStorage.removeItem('op_token')
@@ -68,6 +80,10 @@ export default function App() {
     setToken(null)
     setUser(null)
     setAuthChecking(false)
+    setUnreadTeam({ total_unread: 0, direct_unread: {}, channel_unread: {}, latest_messages: [] })
+    setDismissedNotifId(null)
+    setTeamChatTarget(null)
+    document.title = 'OfficePulse AI'
   }
 
   const handleAuthenticated = (nowyToken: string, zalogowanyUser: UserInfo) => {
@@ -80,6 +96,19 @@ export default function App() {
 
   const handleAddChatMessage = (nowaWiadomosc: ChatMessage) => {
     setMessages((poprzednie) => [...poprzednie, nowaWiadomosc])
+  }
+
+  // resetuje pamiec rozmowy (nowy identyfikator sesji i czysta lista wiadomosci)
+  const handleResetChatSession = () => {
+    setSessionId('sess-' + Math.random().toString(36).slice(2, 10))
+    setMessages([
+      {
+        id: 'welcome-' + Date.now(),
+        role: 'assistant',
+        content:
+          'Rozpoczęto nową rozmowę. Zadaj pytanie dotyczące dokumentacji firmowej lub wybierz przykładowe pytanie powyżej.',
+      },
+    ])
   }
 
   // przy starcie sprawdzamy czy zapisany w przegladarce token jest nadal wazny
@@ -151,10 +180,29 @@ export default function App() {
     }
   }
 
-  const fetchSuggestions = async () => {
+  const fetchUnreadTeam = async () => {
     if (!token) return
     try {
-      const res = await fetch(`${API_BASE}/chat/suggestions?limit=4`, {
+      const res = await fetch(`${API_BASE}/team-chat/unread`, {
+        headers: buildAuthHeaders(token),
+      })
+      if (res.ok) {
+        setUnreadTeam(await res.json())
+      }
+    } catch {
+      // ignorujemy blad sieci
+    }
+  }
+
+  const fetchSuggestions = async (categoryOverride?: string) => {
+    if (!token) return
+    const aktywnaKategoria = categoryOverride !== undefined ? categoryOverride : chatCategory
+    const queryKategoria =
+      aktywnaKategoria && aktywnaKategoria !== 'all'
+        ? `&category=${encodeURIComponent(aktywnaKategoria)}`
+        : ''
+    try {
+      const res = await fetch(`${API_BASE}/chat/suggestions?limit=4${queryKategoria}`, {
         headers: buildAuthHeaders(token),
       })
       if (res.ok) {
@@ -167,7 +215,9 @@ export default function App() {
 
     const pula: string[] = []
     for (const d of documents) {
-      pula.push(`Jakie informacje zawiera dokument „${d.title}”?`)
+      if (aktywnaKategoria === 'all' || d.category === aktywnaKategoria) {
+        pula.push(`Jakie informacje zawiera dokument „${d.title}”?`)
+      }
     }
     for (const t of tickets) {
       pula.push(`Czy w bazie wiedzy opisano temat zgłoszenia: „${t.title}”?`)
@@ -182,6 +232,7 @@ export default function App() {
       void fetchDocuments()
       void fetchTickets()
       void fetchSuggestions()
+      void fetchUnreadTeam()
       if (user.role === 'admin') {
         void fetchUsers()
       }
@@ -190,6 +241,26 @@ export default function App() {
       }
     }
   }, [token, user?.role])
+
+  // aktualizacja tytulu karty przegladarki gdy pojawia sie nieprzeczytane wiadomosci
+  useEffect(() => {
+    if (unreadTeam.total_unread > 0) {
+      document.title = `(${unreadTeam.total_unread}) OfficePulse AI`
+    } else {
+      document.title = 'OfficePulse AI'
+    }
+  }, [unreadTeam.total_unread])
+
+  // czestsze sprawdzanie powiadomien o nieprzeczytanych wiadomosciach (co 5 sekund)
+  useEffect(() => {
+    if (!token || !user) return
+
+    const timerNotif = window.setInterval(() => {
+      void fetchUnreadTeam()
+    }, 5000)
+
+    return () => window.clearInterval(timerNotif)
+  }, [token, user?.username])
 
   // cykliczne odswiezanie danych w tle co 15 sekund, zeby strona i liczniki byly stale aktualne
   useEffect(() => {
@@ -229,8 +300,23 @@ export default function App() {
     }
     if (wybranaZakladka === 'documents') void fetchDocuments()
     if (wybranaZakladka === 'tickets') void fetchTickets()
+    if (wybranaZakladka === 'team_chat') void fetchUnreadTeam()
     if (wybranaZakladka === 'users') void fetchUsers()
     if (wybranaZakladka === 'logs') void fetchLogs()
+  }
+
+  // otwarcie czatu zespolu bezposrednio na rozmowie z powiadomienia
+  const handleOpenNotification = () => {
+    const najnowsza = unreadTeam.latest_messages[0]
+    if (najnowsza) {
+      if (najnowsza.recipient_username !== null) {
+        setTeamChatTarget({ mode: 'direct', username: najnowsza.sender_username })
+      } else {
+        setTeamChatTarget({ mode: 'channel', channel: najnowsza.channel })
+      }
+      setDismissedNotifId(najnowsza.id)
+    }
+    setTab('team_chat')
   }
 
   if (authChecking) {
@@ -262,6 +348,7 @@ export default function App() {
           tickets: tickets.length,
           users: usersList.length,
           logs: logs.length,
+          unreadTeamMessages: unreadTeam.total_unread,
         }}
         onSelectTab={handleSelectTab}
         onLogout={logout}
@@ -270,11 +357,52 @@ export default function App() {
       <main className="main">
         <Topbar tab={tab} theme={theme} onToggleTheme={toggleTheme} />
 
+        {tab !== 'team_chat' &&
+          unreadTeam.total_unread > 0 &&
+          unreadTeam.latest_messages.length > 0 &&
+          dismissedNotifId !== unreadTeam.latest_messages[0].id && (
+            <div className="notification-bar">
+              <div>
+                <strong>
+                  Nowa wiadomość ({unreadTeam.total_unread} nieprzeczytanych):
+                </strong>{' '}
+                {unreadTeam.latest_messages[0].sender_name} (@
+                {unreadTeam.latest_messages[0].sender_username})
+                {unreadTeam.latest_messages[0].recipient_username === null
+                  ? ` na #${unreadTeam.latest_messages[0].channel}`
+                  : ' (prywatna)'}
+                : „
+                {unreadTeam.latest_messages[0].content.length > 80
+                  ? unreadTeam.latest_messages[0].content.slice(0, 80) + '...'
+                  : unreadTeam.latest_messages[0].content}
+                ”
+              </div>
+              <div className="actions-row">
+                <button className="btn sm" type="button" onClick={handleOpenNotification}>
+                  Otwórz czat
+                </button>
+                <button
+                  className="btn secondary sm"
+                  type="button"
+                  onClick={() => setDismissedNotifId(unreadTeam.latest_messages[0].id)}
+                >
+                  Ukryj
+                </button>
+              </div>
+            </div>
+          )}
+
         {tab === 'chat' && (
           <ChatSection
             token={token}
             user={user}
             sessionId={sessionId}
+            category={chatCategory}
+            onChangeCategory={(kat) => {
+              setChatCategory(kat)
+              void fetchSuggestions(kat)
+            }}
+            onResetSession={handleResetChatSession}
             messages={messages}
             onAddMessage={handleAddChatMessage}
             suggestedPrompts={suggestedPrompts}
@@ -289,6 +417,17 @@ export default function App() {
               setTab('tickets')
             }}
             onUnauthorized={logout}
+          />
+        )}
+
+        {tab === 'team_chat' && (
+          <TeamChatSection
+            token={token}
+            user={user}
+            unread={unreadTeam}
+            initialTarget={teamChatTarget}
+            onClearTarget={() => setTeamChatTarget(null)}
+            onUnreadChanged={fetchUnreadTeam}
           />
         )}
 

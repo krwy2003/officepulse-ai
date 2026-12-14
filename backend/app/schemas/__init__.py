@@ -23,7 +23,16 @@ from app.schemas.documents import (
     DocumentUploadResponse,
 )
 from app.schemas.system import HealthResponse, QueryLogInfo, ServiceStatus
+from app.schemas.team_chat import (
+    ColleagueInfo,
+    MarkReadRequest,
+    TeamMessageCreate,
+    TeamMessageInfo,
+    UnreadSummary,
+)
 from app.schemas.tickets import (
+    TicketCommentCreate,
+    TicketCommentInfo,
     TicketCreate,
     TicketInfo,
     TicketStatusUpdate,

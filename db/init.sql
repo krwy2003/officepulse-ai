@@ -16,12 +16,13 @@ CREATE TABLE IF NOT EXISTS users (
 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_lower
     ON users (LOWER(email)) WHERE email <> '';
 
--- Registry of indexed files / documents
+-- Registry of indexed files / documents (with department category)
 CREATE TABLE IF NOT EXISTS documents (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     title VARCHAR(255) NOT NULL,
     filename VARCHAR(255) NOT NULL,
     author VARCHAR(120) DEFAULT 'System',
+    category VARCHAR(64) NOT NULL DEFAULT 'Ogólne',
     source_path VARCHAR(512) NOT NULL,
     content_type VARCHAR(64) NOT NULL,
     raw_content TEXT NOT NULL DEFAULT '',
@@ -52,7 +53,7 @@ CREATE TABLE IF NOT EXISTS chat_sessions (
     last_active_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- Conversation history
+-- Conversation history (used also for multi-turn LLM context)
 CREATE TABLE IF NOT EXISTS chat_messages (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     session_id VARCHAR(128) NOT NULL REFERENCES chat_sessions(session_id) ON DELETE CASCADE,
@@ -85,4 +86,36 @@ CREATE TABLE IF NOT EXISTS support_tickets (
     status VARCHAR(32) NOT NULL DEFAULT 'open',
     created_by VARCHAR(120) NOT NULL DEFAULT 'pracownik',
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Comments / thread under support tickets
+CREATE TABLE IF NOT EXISTS ticket_comments (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    ticket_id UUID NOT NULL REFERENCES support_tickets(id) ON DELETE CASCADE,
+    author_username VARCHAR(64) NOT NULL,
+    author_name VARCHAR(120) NOT NULL,
+    author_role VARCHAR(32) NOT NULL DEFAULT 'employee',
+    content TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Internal employee-to-employee / team chat messages
+CREATE TABLE IF NOT EXISTS team_messages (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    channel VARCHAR(64) NOT NULL DEFAULT 'ogólny',
+    sender_username VARCHAR(64) NOT NULL,
+    sender_name VARCHAR(120) NOT NULL,
+    recipient_username VARCHAR(64),
+    content TEXT NOT NULL,
+    is_read BOOLEAN NOT NULL DEFAULT FALSE,
+    read_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Read receipts for team chat messages (tracks who read channel and direct messages)
+CREATE TABLE IF NOT EXISTS team_message_reads (
+    message_id UUID NOT NULL REFERENCES team_messages(id) ON DELETE CASCADE,
+    reader_username VARCHAR(64) NOT NULL,
+    read_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (message_id, reader_username)
 );

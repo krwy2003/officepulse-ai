@@ -1,6 +1,7 @@
 import { FormEvent, useState } from 'react'
 import { API_BASE, buildAuthHeaders } from '../../api/client'
 import { TEAMS, TicketInfo, UserInfo } from '../../types'
+import { TicketCommentsModal } from './TicketCommentsModal'
 import { TicketModal } from './TicketModal'
 
 interface TicketsSectionProps {
@@ -14,6 +15,7 @@ interface TicketsSectionProps {
 // sekcja zgloszen wsparcia z filtrowaniem statusu i operacjami CRUD
 export function TicketsSection({ token, user, sessionId, tickets, onRefresh }: TicketsSectionProps) {
   const [ticketFilter, setTicketFilter] = useState<string>('all')
+  const [commentsTicket, setCommentsTicket] = useState<TicketInfo | null>(null)
   const [modalMode, setModalMode] = useState<'create' | 'edit' | null>(null)
   const [editingTicketId, setEditingTicketId] = useState<string | null>(null)
   const [title, setTitle] = useState('')
@@ -183,16 +185,21 @@ export function TicketsSection({ token, user, sessionId, tickets, onRefresh }: T
                       )}
                     </td>
                     <td>
-                      {czyMozeEdytowac && (
-                        <div className="actions-row">
-                          <button className="btn secondary sm" onClick={() => openEditModal(t)}>
-                            Edytuj
-                          </button>
-                          <button className="btn secondary sm" onClick={() => void handleDeleteTicket(t)}>
-                            Usuń
-                          </button>
-                        </div>
-                      )}
+                      <div className="actions-row">
+                        <button className="btn secondary sm" onClick={() => setCommentsTicket(t)}>
+                          Komentarze ({t.comment_count})
+                        </button>
+                        {czyMozeEdytowac && (
+                          <>
+                            <button className="btn secondary sm" onClick={() => openEditModal(t)}>
+                              Edytuj
+                            </button>
+                            <button className="btn secondary sm" onClick={() => void handleDeleteTicket(t)}>
+                              Usuń
+                            </button>
+                          </>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 )
@@ -201,6 +208,16 @@ export function TicketsSection({ token, user, sessionId, tickets, onRefresh }: T
           </table>
         )}
       </div>
+
+      {commentsTicket && (
+        <TicketCommentsModal
+          token={token}
+          user={user}
+          ticket={commentsTicket}
+          onCommentChanged={onRefresh}
+          onClose={() => setCommentsTicket(null)}
+        />
+      )}
 
       {modalMode && (
         <TicketModal

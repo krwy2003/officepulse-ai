@@ -1,6 +1,6 @@
 import { FormEvent, useRef, useState } from 'react'
 import { API_BASE, buildAuthHeaders } from '../../api/client'
-import { DocumentDetail, DocumentInfo, UserInfo } from '../../types'
+import { DOCUMENT_CATEGORIES, DocumentDetail, DocumentInfo, UserInfo } from '../../types'
 import { EditDocumentModal, ViewDocumentModal } from './DocumentModals'
 
 interface DocumentsSectionProps {
@@ -13,9 +13,11 @@ interface DocumentsSectionProps {
 // sekcja bazy wiedzy: wgrywanie plikow, wyszukiwarka oraz tabela dokumentow z operacjami CRUD
 export function DocumentsSection({ token, user, documents, onRefresh }: DocumentsSectionProps) {
   const [docSearch, setDocSearch] = useState('')
+  const [docCategoryFilter, setDocCategoryFilter] = useState('all')
   const [uploadFile, setUploadFile] = useState<File | null>(null)
   const [uploadTitle, setUploadTitle] = useState('')
   const [uploadAuthor, setUploadAuthor] = useState('Administrator IT')
+  const [uploadCategory, setUploadCategory] = useState<string>(DOCUMENT_CATEGORIES[0])
   const [uploading, setUploading] = useState(false)
   const [docNotice, setDocNotice] = useState('')
   const plikInputRef = useRef<HTMLInputElement>(null)
@@ -25,6 +27,7 @@ export function DocumentsSection({ token, user, documents, onRefresh }: Document
   const [editingDocId, setEditingDocId] = useState<string | null>(null)
   const [formTitle, setFormTitle] = useState('')
   const [formAuthor, setFormAuthor] = useState('')
+  const [formCategory, setFormCategory] = useState<string>(DOCUMENT_CATEGORIES[0])
   const [formContent, setFormContent] = useState('')
 
   // przeslanie pliku (.md, .txt, .pdf) do zindeksowania na serwerze
@@ -42,6 +45,7 @@ export function DocumentsSection({ token, user, documents, onRefresh }: Document
         form.append('title', uploadTitle.trim())
       }
       form.append('author', uploadAuthor.trim() || user.username)
+      form.append('category', uploadCategory)
 
       const res = await fetch(`${API_BASE}/documents`, {
         method: 'POST',
@@ -85,6 +89,7 @@ export function DocumentsSection({ token, user, documents, onRefresh }: Document
     setEditingDocId(null)
     setFormTitle('')
     setFormAuthor(user.username)
+    setFormCategory(DOCUMENT_CATEGORIES[0])
     setFormContent('')
   }
 
@@ -100,6 +105,7 @@ export function DocumentsSection({ token, user, documents, onRefresh }: Document
     setEditingDocId(detail.id)
     setFormTitle(detail.title)
     setFormAuthor(detail.author)
+    setFormCategory(detail.category || DOCUMENT_CATEGORIES[0])
     setFormContent(detail.raw_content)
   }
 
@@ -114,6 +120,7 @@ export function DocumentsSection({ token, user, documents, onRefresh }: Document
         body: JSON.stringify({
           title: formTitle,
           author: formAuthor,
+          category: formCategory,
           content: formContent,
         }),
       })
@@ -132,6 +139,7 @@ export function DocumentsSection({ token, user, documents, onRefresh }: Document
         body: JSON.stringify({
           title: formTitle,
           author: formAuthor,
+          category: formCategory,
           content: formContent,
         }),
       })
@@ -161,15 +169,17 @@ export function DocumentsSection({ token, user, documents, onRefresh }: Document
     }
   }
 
-  // proste filtrowanie listy dokumentow po wpisanym tekscie
+  // proste filtrowanie listy dokumentow po kategorii oraz wpisanym tekscie
   const szukanaFraza = docSearch.toLowerCase()
   const filteredDocs: DocumentInfo[] = []
   for (const d of documents) {
-    if (
+    const pasujeKategoria = docCategoryFilter === 'all' || d.category === docCategoryFilter
+    const pasujeTekst =
       d.title.toLowerCase().includes(szukanaFraza) ||
       d.filename.toLowerCase().includes(szukanaFraza) ||
-      d.author.toLowerCase().includes(szukanaFraza)
-    ) {
+      d.author.toLowerCase().includes(szukanaFraza) ||
+      d.category.toLowerCase().includes(szukanaFraza)
+    if (pasujeKategoria && pasujeTekst) {
       filteredDocs.push(d)
     }
   }
@@ -207,6 +217,17 @@ export function DocumentsSection({ token, user, documents, onRefresh }: Document
                 value={uploadAuthor}
                 onChange={(e) => setUploadAuthor(e.target.value)}
               />
+              <select
+                className="select"
+                value={uploadCategory}
+                onChange={(e) => setUploadCategory(e.target.value)}
+              >
+                {DOCUMENT_CATEGORIES.map((kat) => (
+                  <option key={kat} value={kat}>
+                    {kat}
+                  </option>
+                ))}
+              </select>
             </div>
             <button className="btn" type="submit" disabled={!uploadFile || uploading}>
               {uploading ? 'Przesyłanie...' : 'Wgraj plik'}
@@ -219,18 +240,34 @@ export function DocumentsSection({ token, user, documents, onRefresh }: Document
       <div className="section-box">
         <div className="section-header">
           <h3>Lista dokumentów ({filteredDocs.length})</h3>
-          <input
-            className="input"
-            style={{ maxWidth: 240 }}
-            placeholder="Szukaj..."
-            value={docSearch}
-            onChange={(e) => setDocSearch(e.target.value)}
-          />
+          <div className="actions-row">
+            <select
+              className="select"
+              style={{ width: 170 }}
+              value={docCategoryFilter}
+              onChange={(e) => setDocCategoryFilter(e.target.value)}
+            >
+              <option value="all">Wszystkie kategorie</option>
+              {DOCUMENT_CATEGORIES.map((kat) => (
+                <option key={kat} value={kat}>
+                  {kat}
+                </option>
+              ))}
+            </select>
+            <input
+              className="input"
+              style={{ maxWidth: 220 }}
+              placeholder="Szukaj..."
+              value={docSearch}
+              onChange={(e) => setDocSearch(e.target.value)}
+            />
+          </div>
         </div>
         <table className="table">
           <thead>
             <tr>
               <th>Tytuł</th>
+              <th>Kategoria</th>
               <th>Plik</th>
               <th>Autor</th>
               <th>Fragmenty</th>
@@ -242,6 +279,7 @@ export function DocumentsSection({ token, user, documents, onRefresh }: Document
             {filteredDocs.map((d) => (
               <tr key={d.id}>
                 <td>{d.title}</td>
+                <td>{d.category}</td>
                 <td>{d.filename}</td>
                 <td>{d.author}</td>
                 <td>{d.chunk_count}</td>
@@ -276,9 +314,11 @@ export function DocumentsSection({ token, user, documents, onRefresh }: Document
           mode={modalMode}
           title={formTitle}
           author={formAuthor}
+          category={formCategory}
           content={formContent}
           onChangeTitle={setFormTitle}
           onChangeAuthor={setFormAuthor}
+          onChangeCategory={setFormCategory}
           onChangeContent={setFormContent}
           onSave={(e) => void handleSaveModal(e)}
           onClose={() => setModalMode(null)}

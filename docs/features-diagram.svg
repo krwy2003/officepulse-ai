@@ -1,0 +1,123 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 660" width="1160" height="660" font-family="Segoe UI, Roboto, Arial, sans-serif">
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#333333"/>
+    </marker>
+  </defs>
+
+  <!-- Background -->
+  <rect width="1160" height="660" fill="#fafafa" stroke="#cccccc" stroke-width="1"/>
+  <text x="580" y="34" text-anchor="middle" font-size="18" font-weight="700" fill="#111111">
+    OfficePulse AI — Schemat Funkcjonalności i Uprawnień Użytkowników (RBAC)
+  </text>
+
+  <!-- ROLES COLUMN (LEFT) -->
+  <rect x="28" y="60" width="250" height="570" rx="4" fill="#ffffff" stroke="#222222" stroke-width="1.5"/>
+  <rect x="28" y="60" width="250" height="32" rx="4" fill="#222222"/>
+  <text x="153" y="81" text-anchor="middle" font-size="13" font-weight="700" fill="#ffffff">
+    ROLE UŻYTKOWNIKÓW
+  </text>
+
+  <!-- Employee -->
+  <rect x="46" y="114" width="214" height="122" fill="#f5f5f5" stroke="#444444" stroke-width="1.2"/>
+  <text x="153" y="136" text-anchor="middle" font-size="12.5" font-weight="700" fill="#111111">Pracownik / Inżynier</text>
+  <text x="153" y="152" text-anchor="middle" font-size="10.5" fill="#555555">Rola: employee</text>
+  <line x1="62" y1="162" x2="244" y2="162" stroke="#cccccc"/>
+  <text x="153" y="180" text-anchor="middle" font-size="10" fill="#333333">• Czat AI (Multi-turn + Kategorie)</text>
+  <text x="153" y="196" text-anchor="middle" font-size="10" fill="#333333">• Czat zespołu (Kanały + DM 1-na-1)</text>
+  <text x="153" y="212" text-anchor="middle" font-size="10" fill="#333333">• Podgląd dokumentów Bazy Wiedzy</text>
+  <text x="153" y="228" text-anchor="middle" font-size="10" fill="#333333">• Własne zgłoszenia + Komentarze</text>
+
+  <!-- HR / Content Manager -->
+  <rect x="46" y="262" width="214" height="136" fill="#f5f5f5" stroke="#444444" stroke-width="1.2"/>
+  <text x="153" y="284" text-anchor="middle" font-size="12.5" font-weight="700" fill="#111111">HR / Content Manager</text>
+  <text x="153" y="300" text-anchor="middle" font-size="10.5" fill="#555555">Rola: hr</text>
+  <line x1="62" y1="310" x2="244" y2="310" stroke="#cccccc"/>
+  <text x="153" y="328" text-anchor="middle" font-size="10" fill="#333333">• Wszystkie funkcje Pracownika</text>
+  <text x="153" y="344" text-anchor="middle" font-size="10" fill="#333333">• Pełny CRUD dokumentów i kategorii</text>
+  <text x="153" y="360" text-anchor="middle" font-size="10" fill="#333333">• Zarządzanie statusami zgłoszeń</text>
+  <text x="153" y="376" text-anchor="middle" font-size="10" fill="#333333">• Moderacja komentarzy i Logi RAG</text>
+
+  <!-- Admin IT -->
+  <rect x="46" y="424" width="214" height="136" fill="#eeeeee" stroke="#222222" stroke-width="1.5"/>
+  <text x="153" y="446" text-anchor="middle" font-size="12.5" font-weight="700" fill="#111111">Administrator IT</text>
+  <text x="153" y="462" text-anchor="middle" font-size="10.5" fill="#555555">Rola: admin</text>
+  <line x1="62" y1="472" x2="244" y2="472" stroke="#cccccc"/>
+  <text x="153" y="490" text-anchor="middle" font-size="10" fill="#222222">• Wszystkie uprawnienia HR</text>
+  <text x="153" y="506" text-anchor="middle" font-size="10" font-weight="600" fill="#111111">• Wyłączny panel Użytkownicy CRUD</text>
+  <text x="153" y="522" text-anchor="middle" font-size="10" fill="#222222">• Moderacja wiadomości w Czacie</text>
+  <text x="153" y="538" text-anchor="middle" font-size="10" fill="#222222">• Pełny nadzór nad systemem</text>
+
+  <text x="153" y="596" text-anchor="middle" font-size="10" fill="#555555">Logowanie i Rejestracja: Walidacja RegEx</text>
+  <text x="153" y="612" text-anchor="middle" font-size="10" fill="#555555">+ blokada duplikatów loginów i e-maili</text>
+
+  <!-- FUNCTIONAL MODULES GRID (RIGHT) -->
+  <rect x="335" y="60" width="797" height="570" rx="4" fill="#ffffff" stroke="#222222" stroke-width="1.5"/>
+  <rect x="335" y="60" width="797" height="32" rx="4" fill="#222222"/>
+  <text x="733" y="81" text-anchor="middle" font-size="13" font-weight="700" fill="#ffffff">
+    MODUŁY FUNKCJONALNE APLIKACJI OFFICEPULSE AI
+  </text>
+
+  <!-- Box 1: Czat AI -->
+  <rect x="360" y="112" width="360" height="150" rx="3" fill="#ffffff" stroke="#333333" stroke-width="1.3"/>
+  <rect x="360" y="112" width="360" height="26" fill="#333333"/>
+  <text x="540" y="129" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">1. Czat AI (Hybrydowy RAG + Multi-turn)</text>
+  <text x="376" y="158" font-size="11" fill="#222222">• Pamięć kontekstu rozmowy (ostatnie 6 wiadomości sesji)</text>
+  <text x="376" y="178" font-size="11" fill="#222222">• Obsługa krótkich dopytań oraz przycisk „Nowa rozmowa”</text>
+  <text x="376" y="198" font-size="11" fill="#222222">• Filtrowanie odpowiedzi i sugestii po kategorii / dziale</text>
+  <text x="376" y="218" font-size="11" fill="#222222">• Cytowanie źródeł z procentem dopasowania wektorowego</text>
+  <text x="376" y="238" font-size="11" fill="#222222">• Wykrywanie braku wiedzy -&gt; szybkie utworzenie ticketu</text>
+
+  <!-- Box 2: Czat Zespołu -->
+  <rect x="748" y="112" width="360" height="150" rx="3" fill="#f8f8f8" stroke="#222222" stroke-width="1.5"/>
+  <rect x="748" y="112" width="360" height="26" fill="#222222"/>
+  <text x="928" y="129" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">2. Czat Zespołu (Powiadomienia + Sent/Seen)</text>
+  <text x="764" y="158" font-size="11" fill="#222222">• Kanały działowe (#ogólny, #IT / Helpdesk, #DevOps, #HR...)</text>
+  <text x="764" y="178" font-size="11" fill="#222222">• Wiadomości prywatne 1-na-1 pomiędzy pracownikami</text>
+  <text x="764" y="198" font-size="11" fill="#222222">• Powiadomienia o nowych wiadomościach (pasek + liczniki)</text>
+  <text x="764" y="218" font-size="11" fill="#222222">• Status odczytania jak na X/Twitter: Sent -&gt; Seen · HH:MM</text>
+  <text x="764" y="238" font-size="11" fill="#222222">• Automatyczne odświeżanie rozmów i licznika w karcie</text>
+
+  <!-- Box 3: Baza Wiedzy -->
+  <rect x="360" y="284" width="360" height="150" rx="3" fill="#ffffff" stroke="#333333" stroke-width="1.3"/>
+  <rect x="360" y="284" width="360" height="26" fill="#333333"/>
+  <text x="540" y="301" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">3. Baza Wiedzy i Kategorie Dokumentów</text>
+  <text x="376" y="330" font-size="11" fill="#222222">• Wgrywanie plików (.pdf, .md, .txt) oraz edytor tekstowy</text>
+  <text x="376" y="350" font-size="11" fill="#222222">• Działy: Ogólne, IT / Helpdesk, DevOps, HR, Onboarding...</text>
+  <text x="376" y="370" font-size="11" fill="#222222">• Filtrowanie tabeli po kategorii oraz wyszukiwarka tekstowa</text>
+  <text x="376" y="390" font-size="11" fill="#222222">• Automatyczny chunking z zakładką (overlapping) + pgvector</text>
+  <text x="376" y="410" font-size="11" fill="#222222">• Podgląd pełnej treści i podziału na wektory (CRUD HR/Admin)</text>
+
+  <!-- Box 4: Zgłoszenia + Komentarze -->
+  <rect x="748" y="284" width="360" height="150" rx="3" fill="#ffffff" stroke="#333333" stroke-width="1.3"/>
+  <rect x="748" y="284" width="360" height="26" fill="#333333"/>
+  <text x="928" y="301" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">4. Zgłoszenia Wsparcia i Wątki Komentarzy</text>
+  <text x="764" y="330" font-size="11" fill="#222222">• Tworzenie zgłoszeń ręcznie lub bezpośrednio z Czatu AI</text>
+  <text x="764" y="350" font-size="11" fill="#222222">• Priorytety (low/medium/high) i statusy (open/in_progress...)</text>
+  <text x="764" y="370" font-size="11" fill="#222222">• Wątek dyskusji pod każdym zgłoszeniem: Komentarze (N)</text>
+  <text x="764" y="390" font-size="11" fill="#222222">• Dodawanie odpowiedzi przez pracowników, HR oraz IT</text>
+  <text x="764" y="410" font-size="11" fill="#222222">• Szybka zmiana statusu zgłoszenia przez HR / Admina</text>
+
+  <!-- Box 5: Użytkownicy CRUD -->
+  <rect x="360" y="456" width="360" height="146" rx="3" fill="#ffffff" stroke="#333333" stroke-width="1.3"/>
+  <rect x="360" y="456" width="360" height="26" fill="#444444"/>
+  <text x="540" y="473" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">5. Zarządzanie Użytkownikami (Tylko Admin)</text>
+  <text x="376" y="502" font-size="11" fill="#222222">• Dodawanie, edycja oraz usuwanie kont pracowników</text>
+  <text x="376" y="522" font-size="11" fill="#222222">• Przypisywanie ról (employee / hr / admin) oraz działów</text>
+  <text x="376" y="542" font-size="11" fill="#222222">• Walidacja siły haseł, formatu loginów i unikalności e-maili</text>
+  <text x="376" y="562" font-size="11" fill="#222222">• Ochrona przed usunięciem aktualnie zalogowanego konta</text>
+
+  <!-- Box 6: Logi i Audyt -->
+  <rect x="748" y="456" width="360" height="146" rx="3" fill="#ffffff" stroke="#333333" stroke-width="1.3"/>
+  <rect x="748" y="456" width="360" height="26" fill="#444444"/>
+  <text x="928" y="473" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">6. Audyt Jakości RAG i Interfejs (Admin / HR)</text>
+  <text x="764" y="502" font-size="11" fill="#222222">• Rejestr zapytań do AI, czasu odpowiedzi (ms) i similarity</text>
+  <text x="764" y="522" font-size="11" fill="#222222">• Identyfikacja luk w dokumentacji (used_fallback = TAK)</text>
+  <text x="764" y="542" font-size="11" fill="#222222">• Usuwanie pojedynczych wpisów lub czyszczenie historii</text>
+  <text x="764" y="562" font-size="11" fill="#222222">• Prosty motyw monochromatyczny: Tryb ciemny / Tryb jasny</text>
+
+  <!-- ARROWS FROM ROLES TO MODULE ACCESS -->
+  <line x1="278" y1="175" x2="333" y2="175" stroke="#333333" stroke-width="1.8" marker-end="url(#arr)"/>
+  <line x1="278" y1="330" x2="333" y2="330" stroke="#333333" stroke-width="1.8" marker-end="url(#arr)"/>
+  <line x1="278" y1="492" x2="333" y2="492" stroke="#333333" stroke-width="1.8" marker-end="url(#arr)"/>
+</svg>

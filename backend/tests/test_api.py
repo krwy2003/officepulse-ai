@@ -391,6 +391,213 @@ async def uruchom_testy_api():
         assert poprawna_edycja_usera.status_code == 200
         assert (await client.delete(f"/users/{u_id}", headers=adm_headers)).status_code == 200
 
+        # 7. test kategorii dokumentow, filtrowania w czacie oraz pamieci rozmowy (multi-turn)
+        dok_devops = await client.post(
+            "/documents/text",
+            headers=adm_headers,
+            json={
+                "title": "Procedura Terraform Cloud",
+                "author": "Admin IT",
+                "category": "DevOps",
+                "content": "Aby uruchomić pipeline Terraform Cloud, wykonaj terraform init oraz terraform plan na gałęzi staging.",
+            },
+        )
+        assert dok_devops.status_code == 201
+        assert dok_devops.json()["document"]["category"] == "DevOps"
+        devops_doc_id = dok_devops.json()["document"]["id"]
+
+        lista_devops = await client.get("/documents?category=DevOps", headers=emp_headers)
+        assert lista_devops.status_code == 200
+        assert any(d["id"] == devops_doc_id for d in lista_devops.json())
+
+        lista_hr = await client.get("/documents?category=HR", headers=emp_headers)
+        assert lista_hr.status_code == 200
+        assert not any(d["id"] == devops_doc_id for d in lista_hr.json())
+
+        sugestie_devops = await client.get("/chat/suggestions?limit=4&category=DevOps", headers=emp_headers)
+        assert sugestie_devops.status_code == 200
+
+        czat_kategoria_ok = await client.post(
+            "/chat",
+            headers=emp_headers,
+            json={
+                "query": "Jak uruchomić pipeline Terraform Cloud?",
+                "session_id": "multi-turn-sess",
+                "category": "DevOps",
+            },
+        )
+        assert czat_kategoria_ok.status_code == 200
+        assert czat_kategoria_ok.json()["missing_knowledge"] is False
+        assert czat_kategoria_ok.json()["sources"][0]["category"] == "DevOps"
+
+        # krotkie doprecyzowanie w tej samej sesji (multi-turn fallback podlacza kontekst z poprzedniego pytania)
+        czat_dopytanie = await client.post(
+            "/chat",
+            headers=emp_headers,
+            json={
+                "query": "A na jakiej gałęzi?",
+                "session_id": "multi-turn-sess",
+                "category": "DevOps",
+            },
+        )
+        assert czat_dopytanie.status_code == 200
+        assert czat_dopytanie.json()["missing_knowledge"] is False
+
+        # ta sama fraza przy filtrze kategorii HR nie powinna widziec dokumentu DevOps
+        czat_kategoria_hr = await client.post(
+            "/chat",
+            headers=emp_headers,
+            json={
+                "query": "Jak uruchomić pipeline Terraform Cloud?",
+                "session_id": "hr-filter-sess",
+                "category": "HR",
+            },
+        )
+        assert czat_kategoria_hr.status_code == 200
+        assert czat_kategoria_hr.json()["missing_knowledge"] is True
+
+        assert (await client.delete(f"/documents/{devops_doc_id}", headers=adm_headers)).status_code == 200
+
+        # 8. test komentarzy / watku pod zgloszeniem (Ticket Comments)
+        ticket_kom = await client.post(
+            "/tickets",
+            headers=emp_headers,
+            json={
+                "title": "Problem z dostępem do repozytorium Git",
+                "description": "Otrzymuję błąd 403 podczas git push.",
+                "target_team": "IT / Helpdesk",
+                "priority": "medium",
+            },
+        )
+        assert ticket_kom.status_code == 201
+        tk_id = ticket_kom.json()["id"]
+        assert ticket_kom.json()["comment_count"] == 0
+
+        kom1 = await client.post(
+            f"/tickets/{tk_id}/comments",
+            headers=emp_headers,
+            json={"content": "Sprawdziłem klucz SSH i nadal mam ten sam błąd."},
+        )
+        assert kom1.status_code == 201
+        kom1_id = kom1.json()["id"]
+
+        kom2 = await client.post(
+            f"/tickets/{tk_id}/comments",
+            headers=adm_headers,
+            json={"content": "Dodałem Twoje konto do grupy repozytorium, sprawdź teraz."},
+        )
+        assert kom2.status_code == 201
+        kom2_id = kom2.json()["id"]
+
+        lista_kom = await client.get(f"/tickets/{tk_id}/comments", headers=emp_headers)
+        assert lista_kom.status_code == 200
+        assert len(lista_kom.json()) == 2
+
+        lista_zgl = await client.get("/tickets", headers=emp_headers)
+        assert lista_zgl.status_code == 200
+        znalezione = [t for t in lista_zgl.json() if t["id"] == tk_id]
+        assert len(znalezione) == 1 and znalezione[0]["comment_count"] == 2
+
+        # pracownik nie moze usunac komentarza admina, ale moze usunac swoj
+        assert (await client.delete(f"/tickets/{tk_id}/comments/{kom2_id}", headers=emp_headers)).status_code == 403
+        assert (await client.delete(f"/tickets/{tk_id}/comments/{kom1_id}", headers=emp_headers)).status_code == 200
+        assert (await client.delete(f"/tickets/{tk_id}", headers=adm_headers)).status_code == 200
+
+        # 9. test wewnetrznego czatu pracownikow (kanaly dzialowe i wiadomosci prywatne 1-na-1)
+        koledzy = await client.get("/team-chat/users", headers=emp_headers)
+        assert koledzy.status_code == 200
+        assert any(u["username"] == "admin" for u in koledzy.json())
+
+        msg_kanal = await client.post(
+            "/team-chat/messages",
+            headers=emp_headers,
+            json={"channel": "DevOps", "content": "Cześć, czy środowisko staging działa?"},
+        )
+        assert msg_kanal.status_code == 201
+        assert msg_kanal.json()["is_read"] is False
+        msg_kanal_id = msg_kanal.json()["id"]
+
+        odczyt_kanal = await client.get("/team-chat/messages?channel=DevOps", headers=adm_headers)
+        assert odczyt_kanal.status_code == 200
+        assert any(m["id"] == msg_kanal_id for m in odczyt_kanal.json())
+
+        # admin widzi nieprzeczytana wiadomosc na kanale DevOps przed oznaczeniem jako przeczytana
+        unread_admin_przed = await client.get("/team-chat/unread", headers=adm_headers)
+        assert unread_admin_przed.status_code == 200
+        assert unread_admin_przed.json()["channel_unread"].get("DevOps", 0) >= 1
+
+        oznacz_kanal = await client.post(
+            "/team-chat/read",
+            headers=adm_headers,
+            json={"channel": "DevOps"},
+        )
+        assert oznacz_kanal.status_code == 200
+        assert oznacz_kanal.json()["marked_read"] >= 1
+
+        # nadawca widzi teraz status Seen na kanale DevOps (admin na liscie seen_by)
+        kanal_po_odczycie = await client.get("/team-chat/messages?channel=DevOps", headers=emp_headers)
+        assert kanal_po_odczycie.status_code == 200
+        moja_kanal = [m for m in kanal_po_odczycie.json() if m["id"] == msg_kanal_id][0]
+        assert moja_kanal["is_read"] is True
+        assert "admin" in moja_kanal["seen_by"]
+
+        msg_priv = await client.post(
+            "/team-chat/messages",
+            headers=emp_headers,
+            json={"recipient_username": "admin", "content": "Hej admin, podeślij proszę dostęp do VPN."},
+        )
+        assert msg_priv.status_code == 201
+        assert msg_priv.json()["is_read"] is False
+        assert msg_priv.json()["read_at"] is None
+        msg_priv_id = msg_priv.json()["id"]
+
+        # przed odczytaniem przez admina, admin ma powiadomienie o nieprzeczytanej wiadomosci prywatnej
+        unread_priv_przed = await client.get("/team-chat/unread", headers=adm_headers)
+        assert unread_priv_przed.status_code == 200
+        assert unread_priv_przed.json()["direct_unread"].get("pracownik", 0) >= 1
+        assert any(m["id"] == msg_priv_id for m in unread_priv_przed.json()["latest_messages"])
+
+        # nadawca (pracownik) widzi na razie status Sent (is_read = False)
+        priv_nadawca_przed = await client.get("/team-chat/messages?direct_with=admin", headers=emp_headers)
+        assert priv_nadawca_przed.status_code == 200
+        moja_priv_przed = [m for m in priv_nadawca_przed.json() if m["id"] == msg_priv_id][0]
+        assert moja_priv_przed["is_read"] is False
+
+        odczyt_priv_admin = await client.get("/team-chat/messages?direct_with=pracownik", headers=adm_headers)
+        assert odczyt_priv_admin.status_code == 200
+        assert any(m["id"] == msg_priv_id for m in odczyt_priv_admin.json())
+
+        # admin otwiera rozmowe i oznacza wiadomosci od pracownika jako odczytane (Seen)
+        oznacz_priv = await client.post(
+            "/team-chat/read",
+            headers=adm_headers,
+            json={"direct_with": "pracownik"},
+        )
+        assert oznacz_priv.status_code == 200
+        assert oznacz_priv.json()["marked_read"] >= 1
+
+        # po odczytaniu znika powiadomienie u admina, a pracownik widzi status Seen
+        unread_priv_po = await client.get("/team-chat/unread", headers=adm_headers)
+        assert unread_priv_po.status_code == 200
+        assert unread_priv_po.json()["direct_unread"].get("pracownik", 0) == 0
+
+        priv_nadawca_po = await client.get("/team-chat/messages?direct_with=admin", headers=emp_headers)
+        assert priv_nadawca_po.status_code == 200
+        moja_priv_po = [m for m in priv_nadawca_po.json() if m["id"] == msg_priv_id][0]
+        assert moja_priv_po["is_read"] is True
+        assert moja_priv_po["read_at"] is not None
+        assert "admin" in moja_priv_po["seen_by"]
+
+        # uzytkownik HR nie powinien widziec prywatnej wiadomosci miedzy pracownikiem a adminem
+        odczyt_priv_hr = await client.get("/team-chat/messages?direct_with=pracownik", headers=hr_headers)
+        assert odczyt_priv_hr.status_code == 200
+        assert not any(m["id"] == msg_priv_id for m in odczyt_priv_hr.json())
+
+        # HR nie moze usunac wiadomosci pracownika, ale pracownik moze usunac swoja
+        assert (await client.delete(f"/team-chat/messages/{msg_priv_id}", headers=hr_headers)).status_code == 403
+        assert (await client.delete(f"/team-chat/messages/{msg_priv_id}", headers=emp_headers)).status_code == 200
+        assert (await client.delete(f"/team-chat/messages/{msg_kanal_id}", headers=adm_headers)).status_code == 200
+
 
 def test_full_auth_rbac_and_crud():
     asyncio.run(uruchom_testy_api())

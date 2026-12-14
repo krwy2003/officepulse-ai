@@ -2,6 +2,7 @@ import os
 import random
 import re
 import time
+from typing import Optional
 
 from app.config import settings
 from app.dependencies import store
@@ -55,14 +56,14 @@ def _czy_slowo_pasuje(slowo: str, tekst_maly: str) -> bool:
     return False
 
 
-# przeszukujemy aktualne dokumenty w bazie po tytule, nazwie pliku oraz slowach kluczowych
-def _szukaj_w_dokumentach_tekstowo(query: str) -> list[SourceChunk]:
+# przeszukujemy aktualne dokumenty w bazie po tytule, nazwie pliku oraz slowach kluczowych (opcjonalnie w jednej kategorii)
+def _szukaj_w_dokumentach_tekstowo(query: str, category: Optional[str] = None) -> list[SourceChunk]:
     dopasowane = []
     czyste_pytanie = _oczysc_tekst(query)
     slowa_pytania = _wyciagnij_slowa_kluczowe(query)
 
-    # pobieramy zawsze aktualna liste dokumentow prosto z bazy
-    dokumenty = store.list_documents()
+    # pobieramy zawsze aktualna liste dokumentow prosto z bazy (z uwzglednieniem filtra kategorii)
+    dokumenty = store.list_documents(category=category)
 
     for dok in dokumenty:
         szczegoly = store.get_document(dok.id)
@@ -92,6 +93,7 @@ def _szukaj_w_dokumentach_tekstowo(query: str) -> list[SourceChunk]:
                         document_title=dok.title,
                         source_path=dok.source_path,
                         author=dok.author,
+                        category=dok.category,
                         similarity=0.95,
                         content=ch.content,
                     )
@@ -124,6 +126,7 @@ def _szukaj_w_dokumentach_tekstowo(query: str) -> list[SourceChunk]:
                         document_title=dok.title,
                         source_path=dok.source_path,
                         author=dok.author,
+                        category=dok.category,
                         similarity=ocena,
                         content=ch.content,
                     )
@@ -248,17 +251,29 @@ def _szukaj_w_danych_systemowych(query: str) -> list[SourceChunk]:
     return wyniki_systemowe
 
 
-# glowny proces wyszukiwania informacji (RAG) dla zapytania z czatu
-async def process_chat(query: str, session_id: str) -> ChatResponse:
+# glowny proces wyszukiwania informacji (RAG) z pamiecia historii rozmowy i filtrem kategorii
+async def process_chat(
+    query: str,
+    session_id: str,
+    category: Optional[str] = None,
+) -> ChatResponse:
     czas_start = time.time()
+
+    # pobieramy poprzednie wiadomosci z tej sesji zanim dopiszemy nowe pytanie (Multi-turn context)
+    historia_sesji = store.get_session_messages(session_id)
+    ostatnie_wiadomosci = historia_sesji[-6:]
 
     # krok 1: zamieniamy pytanie uzytkownika na wektor liczbowy i szukamy w bazie wektorowej
     wektor_pytania = await get_embedding(query)
-    znalezione_wektorowo = store.search_chunks(wektor_pytania, top_k=settings.top_k_chunks)
+    znalezione_wektorowo = store.search_chunks(
+        wektor_pytania, top_k=settings.top_k_chunks, category=category
+    )
 
     # krok 2: dodatkowo przeszukujemy aktualna baze po tytulach dokumentow, slowach kluczowych i danych systemu
-    znalezione_tekstowo = _szukaj_w_dokumentach_tekstowo(query)
-    znalezione_systemowe = _szukaj_w_danych_systemowych(query)
+    znalezione_tekstowo = _szukaj_w_dokumentach_tekstowo(query, category=category)
+    znalezione_systemowe = []
+    if category is None or category == "" or category.lower() == "all":
+        znalezione_systemowe = _szukaj_w_danych_systemowych(query)
 
     # laczymy wszystkie dopasowane zrodla bez powtorzen (najpierw najdokladniejsze trafienia)
     pasujace_fragmenty = []
@@ -280,6 +295,32 @@ async def process_chat(query: str, session_id: str) -> ChatResponse:
                 pasujace_fragmenty.append(frag)
                 dodane_id.append(frag.chunk_id)
 
+    # jesli uzytkownik zadal krotkie pytanie doprecyzowujace (np. "a na Ubuntu?") i samo nie znalazlo dokumentow,
+    # probujemy wyszukac z dopisaniem poprzedniego pytania z historii rozmowy
+    if len(pasujace_fragmenty) == 0 and len(ostatnie_wiadomosci) > 0:
+        poprzednie_pytanie_usera = ""
+        for m in reversed(ostatnie_wiadomosci):
+            if m.role == "user":
+                poprzednie_pytanie_usera = m.content
+                break
+
+        if poprzednie_pytanie_usera != "" and len(query.split()) <= 7:
+            polaczone_zapytanie = poprzednie_pytanie_usera + " " + query
+            wektor_polaczony = await get_embedding(polaczone_zapytanie)
+            dodatkowe_wekt = store.search_chunks(
+                wektor_polaczony, top_k=settings.top_k_chunks, category=category
+            )
+            dodatkowe_tekst = _szukaj_w_dokumentach_tekstowo(polaczone_zapytanie, category=category)
+
+            for frag in dodatkowe_tekst:
+                if frag.chunk_id not in dodane_id:
+                    pasujace_fragmenty.append(frag)
+                    dodane_id.append(frag.chunk_id)
+            for frag in dodatkowe_wekt:
+                if frag.similarity >= settings.similarity_threshold and frag.chunk_id not in dodane_id:
+                    pasujace_fragmenty.append(frag)
+                    dodane_id.append(frag.chunk_id)
+
     # sortujemy koncowa liste po podobienstwie i zostawiamy maksymalnie 6 najlepszych fragmentow
     pasujace_fragmenty.sort(key=lambda el: el.similarity, reverse=True)
     pasujace_fragmenty = pasujace_fragmenty[:6]
@@ -289,7 +330,7 @@ async def process_chat(query: str, session_id: str) -> ChatResponse:
 
     # jesli w bazie wiedzy nie ma dokumentow na ten temat, nadal prosimy model Ollama o przeanalizowanie pytania
     if len(pasujace_fragmenty) == 0:
-        odpowiedz_ai, tryb_llm = await generate_answer(query, [])
+        odpowiedz_ai, tryb_llm = await generate_answer(query, [], history=ostatnie_wiadomosci)
         sugestia = infer_support_team(query)
 
         store.add_message(session_id, "assistant", odpowiedz_ai, [])
@@ -311,8 +352,8 @@ async def process_chat(query: str, session_id: str) -> ChatResponse:
             llm_mode=tryb_llm,
         )
 
-    # krok 3 i 4: gdy znaleziono kontekst w bazie, model Ollama analizuje go i odpowiada wlasnymi slowami
-    odpowiedz_ai, tryb_llm = await generate_answer(query, pasujace_fragmenty)
+    # krok 3 i 4: gdy znaleziono kontekst w bazie, model Ollama analizuje go razem z historia rozmowy
+    odpowiedz_ai, tryb_llm = await generate_answer(query, pasujace_fragmenty, history=ostatnie_wiadomosci)
 
     lista_zrodel = []
     for zrodlo in pasujace_fragmenty:
@@ -341,13 +382,13 @@ async def process_chat(query: str, session_id: str) -> ChatResponse:
     )
 
 
-# losujemy proponowane pytania do czatu na podstawie dokumentow w bazie i listy zgloszen
-def build_random_suggestions(limit: int = 4) -> list[str]:
+# losujemy proponowane pytania do czatu na podstawie dokumentow w bazie i listy zgloszen (z opcjonalnym filtrem kategorii)
+def build_random_suggestions(limit: int = 4, category: Optional[str] = None) -> list[str]:
     pytania_z_dokumentow = []
     pytania_ze_zgloszen = []
 
     # budujemy pytania na podstawie tytulow i naglowkow dokumentow
-    dokumenty = store.list_documents()
+    dokumenty = store.list_documents(category=category)
     for dok in dokumenty:
         tytul = dok.title.strip()
         if tytul == "":

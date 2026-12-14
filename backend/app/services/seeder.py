@@ -43,10 +43,24 @@ async def seed_initial_documents() -> None:
         if tytul == "":
             tytul = sciezka.stem
 
-        # przy indeksowaniu dolaczamy tytul i nazwe pliku do tekstu wektora
+        # dobieramy domyslna kategorie na podstawie nazwy pliku startowego
+        nazwa_mala = sciezka.name.lower()
+        kategoria = "Ogólne"
+        if "kubernetes" in nazwa_mala or "microservice" in nazwa_mala or "backup" in nazwa_mala:
+            kategoria = "DevOps"
+        elif "onboarding" in nazwa_mala:
+            kategoria = "Onboarding"
+        elif "hr" in nazwa_mala:
+            kategoria = "HR"
+
+        # przy indeksowaniu dolaczamy tytul, kategorie i nazwe pliku do tekstu wektora
         pary_fragment_wektor = []
         for frag in fragmenty:
-            tekst_do_wektora = f"Tytuł dokumentu: {tytul}\nNazwa pliku: {sciezka.name}\n\n{frag}"
+            tekst_do_wektora = (
+                f"Tytuł dokumentu: {tytul}\n"
+                f"Kategoria: {kategoria}\n"
+                f"Nazwa pliku: {sciezka.name}\n\n{frag}"
+            )
             wektor = await get_embedding(tekst_do_wektora)
             pary_fragment_wektor.append((frag, wektor))
 
@@ -58,4 +72,5 @@ async def seed_initial_documents() -> None:
             content_type="text/markdown",
             raw_content=tekst,
             chunks_with_embeddings=pary_fragment_wektor,
+            category=kategoria,
         )

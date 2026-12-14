@@ -9,6 +9,7 @@ class DocumentInfo(BaseModel):
     title: str
     filename: str
     author: str
+    category: str = "Ogólne"
     source_path: str
     content_type: str
     status: str
@@ -34,6 +35,7 @@ class DocumentDetail(DocumentInfo):
 class DocumentTextCreate(BaseModel):
     title: str
     author: str = "Administrator IT"
+    category: str = "Ogólne"
     filename: Optional[str] = None
     content: str
 
@@ -42,6 +44,7 @@ class DocumentTextCreate(BaseModel):
 class DocumentUpdate(BaseModel):
     title: Optional[str] = None
     author: Optional[str] = None
+    category: Optional[str] = None
     content: Optional[str] = None
 
 

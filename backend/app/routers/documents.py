@@ -21,15 +21,16 @@ from app.services.embeddings import get_embedding
 router = APIRouter(prefix="/documents", tags=["Documents CRUD"])
 
 
-# pomocnicza funkcja budujaca liste fragmentow razem z wektorami uwzgledniajacymi tytul i nazwe pliku
+# pomocnicza funkcja budujaca liste fragmentow razem z wektorami uwzgledniajacymi tytul, kategorie i nazwe pliku
 async def _przygotuj_fragmenty_z_wektorami(
-    tytul: str, nazwa_pliku: str, autor: str, fragmenty: list[str]
+    tytul: str, nazwa_pliku: str, autor: str, kategoria: str, fragmenty: list[str]
 ) -> list[tuple[str, list[float]]]:
     pary_fragment_wektor = []
     for frag in fragmenty:
-        # doklejamy tytul, plik i autora do tekstu dla wektora, zeby czat kojarzyl nazwe dokumentu z jego trescia
+        # doklejamy tytul, kategorie, plik i autora do tekstu dla wektora, zeby czat kojarzyl dokument z dzialem
         tekst_do_wektora = (
             f"Tytuł dokumentu: {tytul}\n"
+            f"Kategoria: {kategoria}\n"
             f"Nazwa pliku: {nazwa_pliku}\n"
             f"Autor: {autor}\n\n"
             f"{frag}"
@@ -45,6 +46,7 @@ async def upload_document(
     file: UploadFile = File(...),
     title: Optional[str] = Form(default=None),
     author: str = Form(default="Administrator IT"),
+    category: str = Form(default="Ogólne"),
     current_user: UserInfo = Depends(require_content_manager),
 ) -> DocumentUploadResponse:
     nazwa_pliku = file.filename or "document.md"
@@ -71,11 +73,13 @@ async def upload_document(
         tytul_koncowy = os.path.splitext(nazwa_pliku)[0]
 
     autor_koncowy = author.strip() if author.strip() != "" else current_user.full_name
+    kategoria_koncowa = category.strip() if category.strip() != "" else "Ogólne"
 
     pary_fragment_wektor = await _przygotuj_fragmenty_z_wektorami(
         tytul=tytul_koncowy,
         nazwa_pliku=nazwa_pliku,
         autor=autor_koncowy,
+        kategoria=kategoria_koncowa,
         fragmenty=fragmenty,
     )
 
@@ -87,6 +91,7 @@ async def upload_document(
         content_type=file.content_type or "text/plain",
         raw_content=tekst,
         chunks_with_embeddings=pary_fragment_wektor,
+        category=kategoria_koncowa,
     )
     return DocumentUploadResponse(
         document=dok,
@@ -118,11 +123,13 @@ async def create_document_from_text(
         nazwa_pliku = nazwa_pliku + ".md"
 
     autor = payload.author.strip() if payload.author.strip() != "" else current_user.full_name
+    kategoria = payload.category.strip() if payload.category.strip() != "" else "Ogólne"
 
     pary_fragment_wektor = await _przygotuj_fragmenty_z_wektorami(
         tytul=tytul,
         nazwa_pliku=nazwa_pliku,
         autor=autor,
+        kategoria=kategoria,
         fragmenty=fragmenty,
     )
 
@@ -134,6 +141,7 @@ async def create_document_from_text(
         content_type="text/markdown",
         raw_content=tekst,
         chunks_with_embeddings=pary_fragment_wektor,
+        category=kategoria,
     )
     return DocumentUploadResponse(
         document=dok,
@@ -141,10 +149,13 @@ async def create_document_from_text(
     )
 
 
-# pobranie listy wszystkich dokumentow
+# pobranie listy wszystkich dokumentow (z opcjonalnym filtrem kategorii)
 @router.get("", response_model=list[DocumentInfo])
-async def list_documents(current_user: UserInfo = Depends(get_current_user)) -> list[DocumentInfo]:
-    return store.list_documents()
+async def list_documents(
+    category: Optional[str] = None,
+    current_user: UserInfo = Depends(get_current_user),
+) -> list[DocumentInfo]:
+    return store.list_documents(category=category)
 
 
 # pobranie szczegolow jednego dokumentu razem z trescia i chunkami
@@ -176,6 +187,10 @@ async def update_document(
     if payload.author is not None and payload.author.strip() != "":
         nowy_autor = payload.author.strip()
 
+    nowa_kategoria = istniejacy.category
+    if payload.category is not None and payload.category.strip() != "":
+        nowa_kategoria = payload.category.strip()
+
     nowa_tresc = istniejacy.raw_content
     if payload.content is not None:
         nowa_tresc = payload.content.strip()
@@ -184,11 +199,12 @@ async def update_document(
     if len(fragmenty) == 0:
         raise HTTPException(status_code=400, detail="Treść dokumentu nie może być pusta.")
 
-    # przeliczamy wektory na nowo z uwzglednieniem zaktualizowanego tytulu, autora i tresci
+    # przeliczamy wektory na nowo z uwzglednieniem zaktualizowanego tytulu, kategorii, autora i tresci
     pary_fragment_wektor = await _przygotuj_fragmenty_z_wektorami(
         tytul=nowy_tytul,
         nazwa_pliku=istniejacy.filename,
         autor=nowy_autor,
+        kategoria=nowa_kategoria,
         fragmenty=fragmenty,
     )
 
@@ -198,6 +214,7 @@ async def update_document(
         author=nowy_autor,
         raw_content=nowa_tresc,
         chunks_with_embeddings=pary_fragment_wektor,
+        category=nowa_kategoria,
     )
     if zaktualizowany is None:
         raise HTTPException(status_code=404, detail="Nie znaleziono dokumentu.")

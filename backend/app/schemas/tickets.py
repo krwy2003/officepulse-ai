@@ -26,7 +26,7 @@ class TicketStatusUpdate(BaseModel):
     status: str
 
 
-# pelny obiekt zgloszenia zwracany z bazy
+# pelny obiekt zgloszenia zwracany z bazy (z licznikiem komentarzy)
 class TicketInfo(BaseModel):
     id: str
     session_id: Optional[str] = None
@@ -36,4 +36,21 @@ class TicketInfo(BaseModel):
     priority: str = "medium"
     status: str
     created_by: str = "pracownik"
+    comment_count: int = 0
+    created_at: datetime
+
+
+# dane do dodania komentarza pod zgloszeniem
+class TicketCommentCreate(BaseModel):
+    content: str
+
+
+# pojedynczy komentarz w watku zgloszenia
+class TicketCommentInfo(BaseModel):
+    id: str
+    ticket_id: str
+    author_username: str
+    author_name: str
+    author_role: str
+    content: str
     created_at: datetime

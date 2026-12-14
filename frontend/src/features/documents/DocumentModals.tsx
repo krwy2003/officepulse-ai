@@ -1,5 +1,5 @@
 import { FormEvent } from 'react'
-import { DocumentDetail } from '../../types'
+import { DOCUMENT_CATEGORIES, DocumentDetail } from '../../types'
 
 interface ViewDocumentModalProps {
   doc: DocumentDetail
@@ -19,7 +19,7 @@ export function ViewDocumentModal({ doc, onClose }: ViewDocumentModalProps) {
         </div>
 
         <div className="msg-info">
-          Plik: {doc.filename} | Autor: {doc.author} | Fragmenty: {doc.chunk_count}
+          Plik: {doc.filename} | Kategoria: {doc.category} | Autor: {doc.author} | Fragmenty: {doc.chunk_count}
         </div>
 
         <div>
@@ -42,9 +42,11 @@ interface EditDocumentModalProps {
   mode: 'create' | 'edit'
   title: string
   author: string
+  category: string
   content: string
   onChangeTitle: (value: string) => void
   onChangeAuthor: (value: string) => void
+  onChangeCategory: (value: string) => void
   onChangeContent: (value: string) => void
   onSave: (e: FormEvent) => void
   onClose: () => void
@@ -55,9 +57,11 @@ export function EditDocumentModal({
   mode,
   title,
   author,
+  category,
   content,
   onChangeTitle,
   onChangeAuthor,
+  onChangeCategory,
   onChangeContent,
   onSave,
   onClose,
@@ -90,6 +94,20 @@ export function EditDocumentModal({
               onChange={(e) => onChangeAuthor(e.target.value)}
               required
             />
+          </div>
+          <div>
+            <label className="field-label">Kategoria / dział</label>
+            <select
+              className="select"
+              value={category}
+              onChange={(e) => onChangeCategory(e.target.value)}
+            >
+              {DOCUMENT_CATEGORIES.map((kat) => (
+                <option key={kat} value={kat}>
+                  {kat}
+                </option>
+              ))}
+            </select>
           </div>
         </div>
 

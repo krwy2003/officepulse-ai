@@ -8,7 +8,8 @@ interface TopbarProps {
 
 // gorny pasek pokazujacy nazwe wybranej sekcji oraz przycisk zmiany motywu
 export function Topbar({ tab, theme, onToggleTheme }: TopbarProps) {
-  let tytul = 'Czat'
+  let tytul = 'Czat AI'
+  if (tab === 'team_chat') tytul = 'Czat zespołu'
   if (tab === 'documents') tytul = 'Baza wiedzy'
   if (tab === 'tickets') tytul = 'Zgłoszenia'
   if (tab === 'users') tytul = 'Użytkownicy'

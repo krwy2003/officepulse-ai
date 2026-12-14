@@ -1,8 +1,33 @@
-# OfficePulse AI — Wersja MVP
+# OfficePulse AI — Lokalny Asystent Wiedzy (RAG) i Komunikator Zespołu
 
-Lokalny asystent AI (RAG) pomagający firmom Tech/IT oraz nowoczesnym biurom w zarządzaniu wiedzą, onboardingiem nowych pracowników oraz ograniczaniu powtarzalnych zgłoszeń do działów HR i IT.
+Lokalny asystent AI (RAG) oraz platforma komunikacji wewnętrznej pomagająca firmom Tech/IT i nowoczesnym biurom w zarządzaniu wiedzą, onboardingiem nowych pracowników, współpracy między działami oraz ograniczaniu powtarzalnych zgłoszeń do działów HR i IT.
 
-Szczegółowy opis struktury katalogów, podziału kodu na moduły oraz diagramy blokowe/UML/ERD znajdują się w pliku [ARCHITECTURE.md](ARCHITECTURE.md) (wraz z grafiką [docs/architecture-diagram.svg](docs/architecture-diagram.svg)).
+Szczegółowy opis struktury katalogów, podziału kodu na moduły oraz diagramy UML/ERD znajdują się w pliku [ARCHITECTURE.md](ARCHITECTURE.md).
+
+![Schemat funkcjonalności i uprawnień OfficePulse AI](docs/features-diagram.svg)
+
+---
+
+## Główne funkcjonalności programu
+
+1. **Czat AI z pamięcią rozmowy (Multi-turn RAG) i filtrowaniem działów**
+   - Odpowiedzi generowane na podstawie firmowej bazy wiedzy (hybrydowe wyszukiwanie wektorowe `pgvector` HNSW + słowa kluczowe) z cytowaniem źródeł.
+   - **Pamięć kontekstu rozmowy**: model LLM otrzymuje historię ostatnich wiadomości z bieżącej sesji, obsługuje krótkie dopytania doprecyzowujące oraz udostępnia przycisk **Nowa rozmowa**.
+   - Filtrowanie zapytań i losowych propozycji pytań po wybranej kategorii / dziale.
+   - Automatyczne wykrywanie luk w dokumentacji z propozycją utworzenia zgłoszenia do odpowiedniego zespołu.
+2. **Komunikator pracowników (Czat zespołu) z powiadomieniami i statusem `Sent` / `Seen`**
+   - Kanały działowe (`#ogólny`, `#IT / Helpdesk`, `#DevOps`, `#HR`, `#Onboarding`) oraz prywatne rozmowy 1-na-1 między pracownikami.
+   - **Powiadomienia o nieprzeczytanych wiadomościach**: pasek powiadomienia u góry ekranu z szybkim przejściem do rozmowy, liczniki nieprzeczytanych wiadomości w menu bocznym, przy kanałach i osobach oraz w tytule karty przeglądarki `(N) OfficePulse AI`.
+   - **Status odczytania na wzór X/Twitter**: każda wysłana wiadomość wyświetla status **`Sent`** (wysłano), który po odczytaniu przez odbiorcę zmienia się na **`Seen · HH:MM`** (lub **`Seen (odbiorca / liczba)`** na kanałach).
+3. **Baza wiedzy z podziałem na kategorie / działy**
+   - Pełny CRUD dokumentów: wgrywanie plików `.pdf`, `.md`, `.txt` oraz tworzenie i edycja dokumentów tekstowych w przeglądarce.
+   - Przypisywanie i filtrowanie kategorii (`Ogólne`, `IT / Helpdesk`, `DevOps`, `HR`, `Onboarding`, `Bezpieczeństwo`).
+4. **System zgłoszeń wsparcia (Tickets CRUD) + Wątki komentarzy**
+   - Tworzenie, filtrowanie i obsługa zgłoszeń do zespołów IT, DevOps, HR i Security.
+   - **Wątek komentarzy pod zgłoszeniem (`Komentarze (N)`)**: dyskusja między autorem zgłoszenia a działem wsparcia w oknie szczegółów zgłoszenia.
+5. **Kontrola dostępu RBAC, walidacja RegEx i audyt jakości RAG**
+   - Trzy role użytkowników (`employee`, `hr`, `admin`), walidacja formularzy logowania i rejestracji (RegEx) oraz blokada duplikatów loginów i adresów e-mail.
+   - Panel zarządzania użytkownikami (tylko `admin`), rejestr logów zapytań RAG (`admin` / `hr`) oraz przełącznik trybu ciemnego i jasnego.
 
 ---
 
@@ -128,11 +153,11 @@ pytest -v
 
 ## 4. Konta startowe i logowanie
 
-Przy pierwszym uruchomieniu baza danych jest automatycznie zasilana przykładowymi dokumentami (`seed_docs/`), zgłoszeniami wsparcia oraz trzema kontami testowymi:
+Przy pierwszym uruchomieniu baza danych jest automatycznie zasilana przykładowymi dokumentami (`seed_docs/`) z przypisanymi kategoriami, zgłoszeniami wsparcia z komentarzem, wiadomościami w komunikatorze oraz trzema kontami testowymi:
 
-- **Pracownik / Inżynier (`employee`)**: login `pracownik`, hasło `demo123` (czat, odczyt bazy wiedzy, własne zgłoszenia)
-- **HR / Content Manager (`hr`)**: login `hr`, hasło `hr123` (zarządzanie bazą wiedzy, statusami zgłoszeń i logami — **bez dostępu do zakładki Użytkownicy**)
-- **Administrator IT (`admin`)**: login `admin`, hasło `admin123` (pełny dostęp administracyjny, w tym wyłączny dostęp do zakładki **Użytkownicy** i manipulacji kontami)
+- **Pracownik / Inżynier (`employee`)**: login `pracownik`, hasło `demo123` (czat AI, czat zespołu, odczyt bazy wiedzy, własne zgłoszenia i komentarze)
+- **HR / Content Manager (`hr`)**: login `hr`, hasło `hr123` (zarządzanie bazą wiedzy i kategoriami, statusami zgłoszeń, moderacja komentarzy i logi — **bez dostępu do zakładki Użytkownicy**)
+- **Administrator IT (`admin`)**: login `admin`, hasło `admin123` (pełny dostęp administracyjny, w tym wyłączny dostęp do zakładki **Użytkownicy**, moderacja czatu zespołu i zarządzanie kontami)
 
 Możesz również utworzyć nowe konto w zakładce **Rejestracja** na ekranie startowym, wybierając grupę użytkowników (`Pracownik / Inżynier`, `HR / Content Manager` lub `Administrator IT`). System waliduje poprawność wszystkich pól formularza (RegEx, długość i format adresu e-mail) oraz blokuje duplikaty loginów i adresów e-mail (bez względu na wielkość liter).
 
@@ -140,17 +165,20 @@ Możesz również utworzyć nowe konto w zakładce **Rejestracja** na ekranie st
 
 ## 5. Architektura i główne endpointy API
 
+![Schemat blokowy komponentów OfficePulse AI](docs/architecture-diagram.svg)
+
 ### Moduły systemu
-- **`frontend`**: React + TypeScript + Vite (serwowany przez Nginx w kontenerze) — czat z losowymi propozycjami zapytań, baza wiedzy, zgłoszenia, zarządzanie użytkownikami (tylko dla roli `admin`) oraz logi zapytań.
-- **`backend`**: FastAPI (Python) — REST API + WebSocket, walidacja formularzy i blokada duplikatów kont/e-maili, autoryzacja RBAC (`employee`, `hr`, `admin`), chunking dokumentów (`.md`, `.txt`, `.pdf`) i hybrydowy pipeline RAG połączony z modelem Ollama (analiza dowolnych promptów użytkownika oraz syntetyzowanie odpowiedzi własnymi słowami bez cytowania całych plików).
-- **`db`**: PostgreSQL 16 + `pgvector` (indeks HNSW) — przechowywanie dokumentów, wektorów, użytkowników (z unikalnym loginem i adresem e-mail), sesji czatu, zgłoszeń oraz logów.
+- **`frontend`**: React + TypeScript + Vite (serwowany przez Nginx w kontenerze) — czat AI (Multi-turn + filtr kategorii), komunikator zespołu (kanały, rozmowy 1-na-1, powiadomienia i statusy `Sent` / `Seen`), baza wiedzy z kategoriami, zgłoszenia z wątkami komentarzy, zarządzanie użytkownikami (`admin`) oraz logi zapytań (`admin` / `hr`).
+- **`backend`**: FastAPI (Python) — REST API + WebSocket, walidacja RegEx, autoryzacja RBAC (`employee`, `hr`, `admin`), chunking dokumentów (`.md`, `.txt`, `.pdf`), hybrydowy pipeline Multi-turn RAG z modelem Ollama oraz obsługa komunikatora i powiadomień.
+- **`db`**: PostgreSQL 16 + `pgvector` (indeks HNSW) — przechowywanie dokumentów z kategoriami, wektorów 384D, użytkowników, sesji czatu AI, zgłoszeń, komentarzy, wiadomości zespołu, potwierdzeń odczytu (`team_message_reads`) oraz logów.
 - **`ollama`**: Lokalny serwer modeli językowych i wektorowych (`llama3.2:1b`, `all-minilm` — pobierane automatycznie przy starcie).
 
 ### Zestawienie endpointów FastAPI
 - **System**: `GET /health`
 - **Uwierzytelnianie (`Auth`)**: `POST /auth/login`, `POST /auth/register`, `GET /auth/me`
-- **Czat RAG (`Chat`)**: `POST /chat`, `GET /chat/suggestions`, `WS /ws/chat`, `GET /sessions/{session_id}`
-- **Dokumenty (`Documents CRUD`)**: `POST /documents`, `POST /documents/text`, `GET /documents`, `GET /documents/{doc_id}`, `PUT /documents/{doc_id}`, `DELETE /documents/{doc_id}`
-- **Zgłoszenia (`Tickets CRUD`)**: `POST /tickets`, `GET /tickets`, `GET /tickets/{ticket_id}`, `PUT /tickets/{ticket_id}`, `PATCH /tickets/{ticket_id}`, `DELETE /tickets/{ticket_id}`
+- **Czat AI RAG (`Chat`)**: `POST /chat`, `GET /chat/suggestions?limit=4&category=...`, `WS /ws/chat`, `GET /sessions/{session_id}`
+- **Czat zespołu (`Team Chat`)**: `GET /team-chat/users`, `GET /team-chat/messages`, `POST /team-chat/messages`, `DELETE /team-chat/messages/{message_id}`, `GET /team-chat/unread`, `POST /team-chat/read`
+- **Dokumenty (`Documents CRUD`)**: `POST /documents`, `POST /documents/text`, `GET /documents?category=...`, `GET /documents/{doc_id}`, `PUT /documents/{doc_id}`, `DELETE /documents/{doc_id}`
+- **Zgłoszenia i komentarze (`Tickets CRUD`)**: `POST /tickets`, `GET /tickets`, `GET /tickets/{ticket_id}`, `PUT /tickets/{ticket_id}`, `PATCH /tickets/{ticket_id}`, `DELETE /tickets/{ticket_id}`, `GET /tickets/{ticket_id}/comments`, `POST /tickets/{ticket_id}/comments`, `DELETE /tickets/{ticket_id}/comments/{comment_id}`
 - **Użytkownicy (`Users CRUD`, wyłącznie rola Admin)**: `POST /users`, `GET /users`, `GET /users/{user_id}`, `PUT /users/{user_id}`, `DELETE /users/{user_id}`
 - **Logi zapytań (`Audit CRUD`, rola Admin / HR)**: `GET /logs`, `DELETE /logs/{log_id}`, `DELETE /logs`

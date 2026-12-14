@@ -3,10 +3,11 @@ from typing import Any, Optional
 from pydantic import BaseModel
 
 
-# zapytanie wysylane przez uzytkownika na czacie
+# zapytanie wysylane przez uzytkownika na czacie (z opcjonalnym filtrem kategorii dokumentow)
 class ChatRequest(BaseModel):
     query: str
     session_id: str
+    category: Optional[str] = None
 
 
 # pojedynczy znaleziony fragment dokumentacji z bazy wektorowej
@@ -16,6 +17,7 @@ class SourceChunk(BaseModel):
     document_title: str
     source_path: str
     author: str
+    category: str = "Ogólne"
     similarity: float
     content: str
 
